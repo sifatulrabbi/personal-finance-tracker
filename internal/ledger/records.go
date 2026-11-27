@@ -98,8 +98,9 @@ type CategoryInput struct {
 
 type Category struct {
 	CategoryInput
-	ID      string `json:"id"`
-	Version int    `json:"version"`
+	ID       string `json:"id"`
+	Version  int    `json:"version"`
+	Archived bool   `json:"archived"`
 }
 
 // ScheduleInput is also the stored schedule payload.

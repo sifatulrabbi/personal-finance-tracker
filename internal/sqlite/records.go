@@ -184,12 +184,12 @@ func (tx records) SetRate(rate int64) error {
 
 func scanCategory(row scanner) (ledger.Category, error) {
 	var c ledger.Category
-	e := row.Scan(&c.ID, &c.Type, &c.Name, &c.Version)
+	e := row.Scan(&c.ID, &c.Type, &c.Name, &c.Version, &c.Archived)
 	return c, e
 }
 
 func (tx records) Categories() ([]ledger.Category, error) {
-	rows, e := tx.Query(`SELECT id,type,name,version FROM categories ORDER BY type,name,id`)
+	rows, e := tx.Query(`SELECT id,type,name,version,archived FROM categories ORDER BY type,name,id`)
 	if e != nil {
 		return nil, e
 	}
@@ -197,7 +197,7 @@ func (tx records) Categories() ([]ledger.Category, error) {
 }
 
 func (tx records) Category(id string) (ledger.Category, error) {
-	c, e := scanCategory(tx.QueryRow(`SELECT id,type,name,version FROM categories WHERE id=?`, id))
+	c, e := scanCategory(tx.QueryRow(`SELECT id,type,name,version,archived FROM categories WHERE id=?`, id))
 	return c, notFound(e)
 }
 
@@ -227,12 +227,12 @@ func (tx records) CategoryNameTaken(kind, name, exceptID string) (bool, error) {
 }
 
 func (tx records) InsertCategory(c ledger.Category) error {
-	_, e := tx.Exec(`INSERT INTO categories(id,type,name,version) VALUES(?,?,?,?)`, c.ID, c.Type, c.Name, c.Version)
+	_, e := tx.Exec(`INSERT INTO categories(id,type,name,version,archived) VALUES(?,?,?,?,?)`, c.ID, c.Type, c.Name, c.Version, c.Archived)
 	return e
 }
 
-func (tx records) RenameCategory(c ledger.Category) error {
-	_, e := tx.Exec(`UPDATE categories SET name=?,version=? WHERE id=?`, c.Name, c.Version, c.ID)
+func (tx records) UpdateCategory(c ledger.Category) error {
+	_, e := tx.Exec(`UPDATE categories SET name=?,version=?,archived=? WHERE id=?`, c.Name, c.Version, c.Archived, c.ID)
 	return e
 }
 

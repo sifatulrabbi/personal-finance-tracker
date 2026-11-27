@@ -254,3 +254,114 @@ func TestConcurrentCategoryRenamesKeepOneWinner(t *testing.T) {
 		t.Fatalf("renamed %d times", successes)
 	}
 }
+
+func TestArchivedCategoryKeepsItsRecordsUntilUnarchived(t *testing.T) {
+	s := openStore(t)
+	u := user(t, s)
+	food, e := s.CreateCategory(ctx, u.ID, "food", ledger.CategoryInput{Name: "Food", Type: "expense"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	w := createWallet(t, s, u, "Cash", "BDT", "", "1000")
+	r, e := s.CreateTransaction(ctx, u.ID, "lunch", ledger.TransactionInput{Kind: "expense", WalletID: w.ID, Amount: "100", Date: "2026-09-14", CategoryID: food.ID})
+	if e != nil {
+		t.Fatal(e)
+	}
+	archived, e := s.ArchiveCategory(ctx, u.ID, "archive", food.ID)
+	want := ledger.Category{CategoryInput: food.CategoryInput, ID: food.ID, Version: 2, Archived: true}
+	if e != nil || archived != want {
+		t.Fatalf("archive: %+v %v", archived, e)
+	}
+	if again, e := s.ArchiveCategory(ctx, u.ID, "archive", food.ID); e != nil || again != want {
+		t.Fatalf("retry replays: %+v %v", again, e)
+	}
+	if again, e := s.ArchiveCategory(ctx, u.ID, "archive-twice", food.ID); e != nil || again != want {
+		t.Fatalf("archiving an archived category changes nothing: %+v %v", again, e)
+	}
+	all, e := s.Categories(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	listed := false
+	for _, c := range all {
+		listed = listed || c == want
+	}
+	if !listed {
+		t.Fatalf("archived category not listed: %+v", all)
+	}
+	if got, e := s.Transaction(ctx, r.ID); e != nil || got.CategoryID != food.ID || got.Version != 1 {
+		t.Fatalf("record rewritten: %+v %v", got, e)
+	}
+	if _, e = s.RenameCategory(ctx, u.ID, "stale-rename", food.ID, 1, "Meals"); !errors.Is(e, ledger.ErrStaleVersion) {
+		t.Fatalf("rename read before archiving: %v", e)
+	}
+	if _, e = s.CreateCategory(ctx, u.ID, "same-name", ledger.CategoryInput{Name: "Food", Type: "expense"}); !errors.Is(e, ledger.ErrDuplicateName) {
+		t.Fatalf("archived name stays taken: %v", e)
+	}
+	active, e := s.UnarchiveCategory(ctx, u.ID, "unarchive", food.ID)
+	if e != nil || active != (ledger.Category{CategoryInput: food.CategoryInput, ID: food.ID, Version: 3}) {
+		t.Fatalf("unarchive: %+v %v", active, e)
+	}
+	events, e := s.Audit(ctx, 2, 0)
+	if e != nil || len(events) != 2 || events[0].Action != "category.unarchive" || events[1].Action != "category.archive" || events[1].EntityID != food.ID {
+		t.Fatalf("one audit entry per change: %+v %v", events, e)
+	}
+}
+
+func TestCategoryArchiveRefusesOthersAndUnknown(t *testing.T) {
+	s := openStore(t)
+	u := user(t, s)
+	for _, id := range []string{"others-expense", "others-income"} {
+		if _, e := s.ArchiveCategory(ctx, u.ID, "archive-"+id, id); !errors.Is(e, ledger.ErrInvalid) {
+			t.Fatalf("archive %s: %v", id, e)
+		}
+	}
+	if _, e := s.ArchiveCategory(ctx, u.ID, "unknown", "no-such-category"); !errors.Is(e, ledger.ErrNotFound) {
+		t.Fatalf("unknown: %v", e)
+	}
+	if _, e := s.UnarchiveCategory(ctx, u.ID, "unknown-unarchive", "no-such-category"); !errors.Is(e, ledger.ErrNotFound) {
+		t.Fatalf("unknown unarchive: %v", e)
+	}
+}
+
+func TestConcurrentCategoryArchivesHaveOneEffect(t *testing.T) {
+	s := openStore(t)
+	u := user(t, s)
+	food, e := s.CreateCategory(ctx, u.ID, "food", ledger.CategoryInput{Name: "Food", Type: "expense"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	var wg sync.WaitGroup
+	results := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			c, e := s.ArchiveCategory(ctx, u.ID, fmt.Sprint("archive-", i), food.ID)
+			if e == nil && (!c.Archived || c.Version != 2) {
+				e = fmt.Errorf("archived as %+v", c)
+			}
+			results <- e
+		}(i)
+	}
+	wg.Wait()
+	close(results)
+	for e := range results {
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	events, e := s.Audit(ctx, 10, 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	archives := 0
+	for _, ev := range events {
+		if ev.Action == "category.archive" {
+			archives++
+		}
+	}
+	if archives != 1 {
+		t.Fatalf("archived %d times", archives)
+	}
+}

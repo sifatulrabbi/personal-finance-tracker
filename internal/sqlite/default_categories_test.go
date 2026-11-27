@@ -100,3 +100,35 @@ func TestDefaultCategorySeedKeepsARenamedDefault(t *testing.T) {
 		t.Fatalf("seed recreated Groceries as %s", id)
 	}
 }
+
+func TestDefaultCategorySeedKeepsAnArchivedDefaultArchived(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "archived.sqlite")
+	s, err := openPrepared(t, path, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err = s.ArchiveCategory(ctx, user(t, s).ID, "archive", "expense-groceries"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Seed(ctx); err != nil {
+		t.Fatalf("reseed after archive: %v", err)
+	}
+	all, err := s.Categories(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groceries := 0
+	for _, c := range all {
+		if c.Name != "Groceries" {
+			continue
+		}
+		groceries++
+		if c.ID != "expense-groceries" || !c.Archived {
+			t.Fatalf("seed changed the archived default: %+v", c)
+		}
+	}
+	if groceries != 1 {
+		t.Fatalf("seed recreated Groceries: %+v", all)
+	}
+}

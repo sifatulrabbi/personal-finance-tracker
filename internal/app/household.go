@@ -88,10 +88,35 @@ func (s *Service) RenameCategory(ctx context.Context, actor, key, id string, ver
 		if taken {
 			return old, ledger.ErrDuplicateName
 		}
-		if e = tx.RenameCategory(out); e != nil {
+		if e = tx.UpdateCategory(out); e != nil {
 			return old, e
 		}
 		return out, tx.Audit(actor, out.ID, "category.rename", old, out, s.instant())
+	})
+}
+
+func (s *Service) ArchiveCategory(ctx context.Context, actor, key, id string) (ledger.Category, error) {
+	return s.setCategoryArchived(ctx, actor, key, "category.archive", id, true)
+}
+
+func (s *Service) UnarchiveCategory(ctx context.Context, actor, key, id string) (ledger.Category, error) {
+	return s.setCategoryArchived(ctx, actor, key, "category.unarchive", id, false)
+}
+
+func (s *Service) setCategoryArchived(ctx context.Context, actor, key, action, id string, archived bool) (ledger.Category, error) {
+	return write(ctx, s, actor, key, action, struct{ ID string }{id}, func(tx Tx) (ledger.Category, error) {
+		old, e := tx.Category(id)
+		if e != nil {
+			return old, e
+		}
+		out, changed, e := ledger.SetCategoryArchived(old, archived)
+		if e != nil || !changed {
+			return out, e
+		}
+		if e = tx.UpdateCategory(out); e != nil {
+			return old, e
+		}
+		return out, tx.Audit(actor, out.ID, action, old, out, s.instant())
 	})
 }
 
