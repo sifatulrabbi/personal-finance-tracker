@@ -48,9 +48,11 @@ func DefaultCategory(r *Transaction) {
 // A nil wallet was not found.
 type RecordFacts struct {
 	// CategoryFound reports whether ResolveCategory's ID names a stored category of the kind.
-	CategoryFound bool
-	From          *Wallet // the wallet_id wallet
-	To            *Wallet // the to_wallet_id wallet; only read for transfers
+	CategoryFound    bool
+	CategoryArchived bool
+	HeldCategoryID   string
+	From             *Wallet // the wallet_id wallet
+	To               *Wallet // the to_wallet_id wallet; only read for transfers
 	// DefaultRate is the settings rate, "" when none is set.
 	DefaultRate string
 	// Prior is the revision a correction replaces, nil for a new record. A formula the correction
@@ -77,6 +79,9 @@ func PrepareRecord(in TransactionInput, f RecordFacts) (Transaction, []Effect, e
 	}
 	if cid != "" && !f.CategoryFound {
 		return r, nil, CategoryMissing(in.Kind)
+	}
+	if f.CategoryArchived && cid != f.HeldCategoryID {
+		return r, nil, ArchivedCategory("This category is archived. Choose an active category.")
 	}
 	r.CategoryID = cid
 	if !ValidDate(in.Date) {

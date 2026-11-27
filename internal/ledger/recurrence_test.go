@@ -14,6 +14,8 @@ func TestValidateSchedule(t *testing.T) {
 	active := &ledger.Schedule{ScheduleInput: base, Active: true}
 	paused := &ledger.Schedule{ScheduleInput: base, Active: false}
 	onArchived := ledger.ScheduleFacts{CategoryFound: true, Wallet: ptr(archived)}
+	inArchivedCategory := ledger.ScheduleFacts{CategoryFound: true, CategoryArchived: true, Wallet: ptr(bankBDT)}
+	moveToFood := func(in *ledger.ScheduleInput) { in.CategoryID = "food" }
 	for name, tc := range map[string]struct {
 		change      func(*ledger.ScheduleInput)
 		active      bool
@@ -36,6 +38,12 @@ func TestValidateSchedule(t *testing.T) {
 		"edit kept on archived":    {nil, true, active, onArchived, "", ""},
 		"pause kept on archived":   {nil, false, active, onArchived, "", ""},
 		"resume on archived":       {nil, true, paused, onArchived, "archived_wallet", "wallet_id"},
+		"new in archived category": {nil, true, nil, inArchivedCategory, "archived_category", "category_id"},
+		"edit kept in archived":    {nil, true, active, inArchivedCategory, "", ""},
+		"pause kept in archived":   {nil, false, active, inArchivedCategory, "", ""},
+		"resume in archived":       {nil, true, paused, inArchivedCategory, "archived_category", "category_id"},
+		"moved into archived":      {moveToFood, true, active, inArchivedCategory, "archived_category", "category_id"},
+		"archived before wallet":   {nil, true, nil, ledger.ScheduleFacts{CategoryFound: true, CategoryArchived: true}, "archived_category", "category_id"},
 		"new on a legacy card":     {nil, true, nil, ledger.ScheduleFacts{CategoryFound: true, Wallet: ptr(legacy)}, "validation_failed", "wallet_id"},
 		"legacy card kept on edit": {func(in *ledger.ScheduleInput) { in.WalletID = "legacy" }, true, &ledger.Schedule{ScheduleInput: ledger.ScheduleInput{WalletID: "legacy"}, Active: true}, ledger.ScheduleFacts{CategoryFound: true, Wallet: ptr(legacy)}, "", ""},
 	} {

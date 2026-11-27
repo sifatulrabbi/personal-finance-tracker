@@ -203,21 +203,15 @@ func (tx records) Category(id string) (ledger.Category, error) {
 
 // ExpenseCategories lists every expense category in display order, with no spending yet.
 func (tx records) ExpenseCategories() ([]ledger.CategorySpending, error) {
-	rows, e := tx.Query(`SELECT id,name FROM categories WHERE type='expense' ORDER BY name,id`)
+	rows, e := tx.Query(`SELECT id,name,archived FROM categories WHERE type='expense' ORDER BY name,id`)
 	if e != nil {
 		return nil, e
 	}
 	return collect(rows, func(row scanner) (ledger.CategorySpending, error) {
 		var c ledger.CategorySpending
-		e := row.Scan(&c.CategoryID, &c.Name)
+		e := row.Scan(&c.CategoryID, &c.Name, &c.Archived)
 		return c, e
 	})
-}
-
-func (tx records) CategoryExists(id, kind string) (bool, error) {
-	var count int
-	e := tx.QueryRow(`SELECT count(*) FROM categories WHERE id=? AND type=?`, id, kind).Scan(&count)
-	return count == 1, e
 }
 
 func (tx records) CategoryNameTaken(kind, name, exceptID string) (bool, error) {

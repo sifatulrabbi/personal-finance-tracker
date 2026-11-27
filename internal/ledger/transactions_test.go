@@ -39,10 +39,15 @@ func TestPrepareRecordRejectsInvalidInputInAFixedOrder(t *testing.T) {
 		change      func(*ledger.TransactionInput, *ledger.RecordFacts)
 		code, field string
 	}{
-		"kind":                       {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { in.Kind = "opening" }, "validation_failed", "kind"},
-		"category on a transfer":     {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { in.Kind, in.CategoryID = "transfer", "x" }, "validation_failed", "category_id"},
-		"missing category":           {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { f.CategoryFound = false }, "validation_failed", "category_id"},
-		"category before date":       {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { f.CategoryFound, in.Date = false, "bad" }, "validation_failed", "category_id"},
+		"kind":                   {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { in.Kind = "opening" }, "validation_failed", "kind"},
+		"category on a transfer": {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { in.Kind, in.CategoryID = "transfer", "x" }, "validation_failed", "category_id"},
+		"missing category":       {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { f.CategoryFound = false }, "validation_failed", "category_id"},
+		"category before date":   {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { f.CategoryFound, in.Date = false, "bad" }, "validation_failed", "category_id"},
+		"archived category":      {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { f.CategoryArchived = true }, "archived_category", "category_id"},
+		"archived before date":   {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { f.CategoryArchived, in.Date = true, "bad" }, "archived_category", "category_id"},
+		"moved onto archived": {func(in *ledger.TransactionInput, f *ledger.RecordFacts) {
+			in.CategoryID, f.CategoryArchived, f.HeldCategoryID = "food", true, "others-expense"
+		}, "archived_category", "category_id"},
 		"date":                       {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { in.Date = "2026-02-30" }, "validation_failed", "date"},
 		"note":                       {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { in.Note = string(make([]byte, 2001)) }, "validation_failed", "note"},
 		"reason":                     {func(in *ledger.TransactionInput, f *ledger.RecordFacts) { in.Reason = string(make([]byte, 501)) }, "validation_failed", "reason"},
@@ -77,6 +82,14 @@ func TestPrepareRecordRejectsInvalidInputInAFixedOrder(t *testing.T) {
 		if code, field := fieldOf(e); code != tc.code || field != tc.field || effects != nil {
 			t.Errorf("%s: got %s/%s %v", name, code, field, e)
 		}
+	}
+}
+
+func TestPrepareRecordKeepsAnArchivedCategoryItAlreadyHolds(t *testing.T) {
+	f := ledger.RecordFacts{CategoryFound: true, CategoryArchived: true, HeldCategoryID: "food", From: ptr(cashBDT)}
+	r, effects, e := ledger.PrepareRecord(ledger.TransactionInput{Kind: "expense", WalletID: "cash", Amount: "25", Date: "2026-09-14", CategoryID: "food"}, f)
+	if e != nil || r.CategoryID != "food" || len(effects) != 1 {
+		t.Fatalf("%+v %+v %v", r, effects, e)
 	}
 }
 

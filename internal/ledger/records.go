@@ -169,6 +169,7 @@ type MonthlyTarget struct {
 type CategorySpending struct {
 	CategoryID string `json:"category_id"`
 	Name       string `json:"name"`
+	Archived   bool   `json:"archived"`
 	Spent      string `json:"spent"`
 	Percentage string `json:"percentage"`
 }

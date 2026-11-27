@@ -15,8 +15,9 @@ const MaxScheduleBackfillDays = 366
 type ScheduleFacts struct {
 	// CategoryFound reports whether ResolveCategory("expense", in.CategoryID) names a stored
 	// expense category.
-	CategoryFound bool
-	Wallet        *Wallet // nil when missing
+	CategoryFound    bool
+	CategoryArchived bool
+	Wallet           *Wallet // nil when missing
 }
 
 // ValidateSchedule checks a new schedule (previous nil) or an update to previous. earliest is the
@@ -24,11 +25,15 @@ type ScheduleFacts struct {
 // keeps the wallet and does not turn the schedule back on, so a schedule on a closed account can
 // still be edited or paused but never newly bills it.
 func ValidateSchedule(in ScheduleInput, active bool, previous *Schedule, earliest string, f ScheduleFacts) error {
-	if _, err := ResolveCategory("expense", in.CategoryID); err != nil {
+	cid, err := ResolveCategory("expense", in.CategoryID)
+	if err != nil {
 		return err
 	}
 	if !f.CategoryFound {
 		return CategoryMissing("expense")
+	}
+	if f.CategoryArchived && !keepsCategory(previous, cid, active) {
+		return ArchivedCategory("This category is archived. Choose an active category for this bill.")
 	}
 	if strings.TrimSpace(in.Name) == "" || len(in.Name) > 120 {
 		return Invalid("name", "Enter a name of at most 120 bytes.")
@@ -63,6 +68,14 @@ func ValidateSchedule(in ScheduleInput, active bool, previous *Schedule, earlies
 		return Invalid("wallet_id", ErrLegacyDebit)
 	}
 	return nil
+}
+
+func keepsCategory(previous *Schedule, cid string, active bool) bool {
+	if previous == nil {
+		return false
+	}
+	held, _ := ResolveCategory("expense", previous.CategoryID)
+	return held == cid && (previous.Active || !active)
 }
 
 // CheckScheduleUpdate applies the rules an update must pass before its content is validated: the

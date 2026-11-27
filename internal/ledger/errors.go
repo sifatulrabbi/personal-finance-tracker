@@ -12,6 +12,7 @@ const (
 	CodeStaleVersion         = "stale_version"
 	CodeIdempotencyKeyReused = "idempotency_key_reused"
 	CodeArchivedWallet       = "archived_wallet"
+	CodeArchivedCategory     = "archived_category"
 	CodeRateRequired         = "rate_required"
 	CodeDuplicateName        = "duplicate_name"
 	CodeAlreadySettled       = "already_settled"
@@ -39,7 +40,7 @@ func (e *Error) Is(target error) bool {
 	}
 	switch target {
 	case ErrInvalid:
-		return e.Code == CodeValidationFailed || e.Code == CodeArchivedWallet || e.Code == CodeRateRequired || e.Code == CodeNotCorrectable
+		return e.Code == CodeValidationFailed || e.Code == CodeArchivedWallet || e.Code == CodeArchivedCategory || e.Code == CodeRateRequired || e.Code == CodeNotCorrectable
 	case ErrConflict:
 		return e.Code == CodeStaleVersion || e.Code == CodeIdempotencyKeyReused || e.Code == CodeDuplicateName || e.Code == CodeAlreadySettled
 	}
@@ -76,6 +77,10 @@ func Invalid(field, message string) error {
 // Archived is an archived_wallet error naming the input field that chose the wallet.
 func Archived(field, message string) error {
 	return &Error{Code: CodeArchivedWallet, Message: message, Field: field}
+}
+
+func ArchivedCategory(message string) error {
+	return &Error{Code: CodeArchivedCategory, Message: message, Field: "category_id"}
 }
 
 // WalletNotFound names the input field that referenced a missing wallet; other errors pass through.

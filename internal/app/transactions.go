@@ -9,12 +9,12 @@ import (
 
 func (s *Service) CreateTransaction(ctx context.Context, actor, key string, in ledger.TransactionInput) (ledger.Transaction, error) {
 	return write(ctx, s, actor, key, "transaction.create", in, func(tx Tx) (ledger.Transaction, error) {
-		return s.createTransaction(tx, actor, in)
+		return s.createTransaction(tx, actor, in, "")
 	})
 }
 
-func (s *Service) createTransaction(tx Tx, actor string, in ledger.TransactionInput) (ledger.Transaction, error) {
-	r, effects, facts, e := prepare(tx, in, nil)
+func (s *Service) createTransaction(tx Tx, actor string, in ledger.TransactionInput, heldCategoryID string) (ledger.Transaction, error) {
+	r, effects, facts, e := prepare(tx, in, nil, heldCategoryID)
 	if e != nil {
 		return ledger.Transaction{}, e
 	}
@@ -34,11 +34,11 @@ func (s *Service) createTransaction(tx Tx, actor string, in ledger.TransactionIn
 
 // prepare loads the records an income, expense, or transfer names and applies the ledger rules.
 // prior is the revision a correction replaces, nil for a new record.
-func prepare(tx Tx, in ledger.TransactionInput, prior *ledger.Transaction) (ledger.Transaction, []ledger.Effect, ledger.RecordFacts, error) {
-	var f ledger.RecordFacts
+func prepare(tx Tx, in ledger.TransactionInput, prior *ledger.Transaction, heldCategoryID string) (ledger.Transaction, []ledger.Effect, ledger.RecordFacts, error) {
+	f := ledger.RecordFacts{HeldCategoryID: heldCategoryID}
 	var e error
 	if cid, err := ledger.ResolveCategory(in.Kind, in.CategoryID); err == nil && cid != "" {
-		if f.CategoryFound, e = tx.CategoryExists(cid, in.Kind); e != nil {
+		if f.CategoryFound, f.CategoryArchived, e = categoryState(tx, cid, in.Kind); e != nil {
 			return ledger.Transaction{}, nil, f, e
 		}
 	}
@@ -160,7 +160,7 @@ func (s *Service) correctTransaction(tx Tx, actor string, old ledger.Transaction
 	if e != nil {
 		return old, e
 	}
-	r, effects, facts, e := prepare(tx, in, &old)
+	r, effects, facts, e := prepare(tx, in, &old, old.CategoryID)
 	if e != nil {
 		return r, e
 	}

@@ -83,6 +83,15 @@ func TestSumMonthSharesUseActualSpending(t *testing.T) {
 	}
 }
 
+func TestSumMonthListsAnArchivedCategoryOnlyWithSpending(t *testing.T) {
+	categories := []ledger.CategorySpending{{CategoryID: "food", Name: "Food", Archived: true}, {CategoryID: "others-expense", Name: "Others"}, {CategoryID: "rent", Name: "Rent", Archived: true}}
+	_, out, e := ledger.SumMonth("2026-09", categories, []ledger.Expense{{CategoryID: "food", BDTMinor: 300, HasBDT: true}, {CategoryID: "others-expense", BDTMinor: 100, HasBDT: true}})
+	want := []ledger.CategorySpending{{CategoryID: "food", Name: "Food", Archived: true, Spent: "3.00", Percentage: "75.00"}, {CategoryID: "others-expense", Name: "Others", Spent: "1.00", Percentage: "25.00"}}
+	if e != nil || !reflect.DeepEqual(out, want) {
+		t.Fatalf("%+v %v", out, e)
+	}
+}
+
 func TestTotalsKeepCashDebtAndLinkedCardsApart(t *testing.T) {
 	amounts := func(w ledger.Wallet, limit, balance int64) ledger.Wallet {
 		w.SetAmounts(limit, balance)

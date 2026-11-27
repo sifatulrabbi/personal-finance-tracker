@@ -17,7 +17,7 @@ func scheduleFacts(tx Tx, in ledger.ScheduleInput) (ledger.ScheduleFacts, error)
 	var f ledger.ScheduleFacts
 	cid, _ := ledger.ResolveCategory("expense", in.CategoryID)
 	var e error
-	if f.CategoryFound, e = tx.CategoryExists(cid, "expense"); e != nil {
+	if f.CategoryFound, f.CategoryArchived, e = categoryState(tx, cid, "expense"); e != nil {
 		return f, e
 	}
 	f.Wallet, e = findWallet(tx, in.WalletID)
@@ -224,7 +224,7 @@ func (s *Service) ConfirmBill(ctx context.Context, actor, key, bid string, in le
 		if e != nil {
 			return ledger.Transaction{}, e
 		}
-		out, e := s.createTransaction(tx, actor, payment)
+		out, e := s.createTransaction(tx, actor, payment, b.CategoryID)
 		if e != nil {
 			return out, e
 		}
