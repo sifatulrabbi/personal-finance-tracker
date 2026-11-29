@@ -83,6 +83,12 @@ func (s *Server) householdRoutes(mux *http.ServeMux) {
 	}) (any, error) {
 		return s.app.RenameCategory(r.Context(), actor(r).ID, key(r), r.PathValue("id"), in.Version, in.Name)
 	}))
+	mux.HandleFunc("POST /api/v1/categories/{id}/archive", input(func(r *http.Request, _ struct{}) (any, error) {
+		return s.app.ArchiveCategory(r.Context(), actor(r).ID, key(r), r.PathValue("id"))
+	}))
+	mux.HandleFunc("POST /api/v1/categories/{id}/unarchive", input(func(r *http.Request, _ struct{}) (any, error) {
+		return s.app.UnarchiveCategory(r.Context(), actor(r).ID, key(r), r.PathValue("id"))
+	}))
 	mux.HandleFunc("GET /api/v1/monthly", query(func(r *http.Request) (any, error) { return s.app.Monthly(r.Context(), r.URL.Query().Get("month")) }))
 	mux.HandleFunc("PUT /api/v1/monthly/{month}/target", input(func(r *http.Request, in struct {
 		Amount  string `json:"amount"`

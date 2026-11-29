@@ -40,12 +40,12 @@ func TestWriteErrorOnlyTrustsTypedErrors(t *testing.T) {
 
 // Every code a client can receive has a status; a new code without one would silently become 500.
 func TestEveryDocumentedCodeHasAStatus(t *testing.T) {
-	for _, code := range []string{"validation_failed", "stale_version", "idempotency_key_reused", "archived_wallet", "rate_required", "duplicate_name", "already_settled", "not_correctable", "not_found", "unauthenticated", "forbidden", "unsupported_media_type", "method_not_allowed", "rate_limited", "internal"} {
+	for _, code := range []string{"validation_failed", "stale_version", "idempotency_key_reused", "archived_wallet", "archived_category", "rate_required", "duplicate_name", "already_settled", "not_correctable", "not_found", "unauthenticated", "forbidden", "unsupported_media_type", "method_not_allowed", "rate_limited", "internal"} {
 		if _, ok := statusByCode[code]; !ok {
 			t.Errorf("no status for %s", code)
 		}
 	}
-	if len(statusByCode) != 15 {
+	if len(statusByCode) != 16 {
 		t.Errorf("statusByCode has %d codes; update the documented list", len(statusByCode))
 	}
 }
