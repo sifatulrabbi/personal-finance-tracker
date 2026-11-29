@@ -182,6 +182,11 @@ export const effects = {
     if (category.type === "expense") refetch(client, keys.monthlyAll);
     markStale(client, keys.audit);
   },
+  categoryArchiveChanged(client: QueryClient, category: Category) {
+    client.setQueryData<Category[]>(keys.categories, (list) => upsert(list, category));
+    if (category.type === "expense") refetch(client, keys.monthlyAll);
+    markStale(client, keys.audit);
+  },
   // Someone else renamed it first: load their name and version.
   categoriesStale(client: QueryClient) {
     refetch(client, keys.categories);

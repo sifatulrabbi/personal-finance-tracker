@@ -130,6 +130,7 @@ export function ActivityFilterBar({
                 .map((category) => (
                   <option key={category.id} value={category.id}>
                     {category.name}
+                    {category.archived ? " (archived)" : ""}
                   </option>
                 ))}
             </optgroup>

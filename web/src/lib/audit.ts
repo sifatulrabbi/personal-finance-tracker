@@ -113,6 +113,12 @@ export function describeAudit(event: AuditEvent, context: AuditContext): AuditDe
         sentence: `${who} renamed the ${after.type === "income" ? "income" : "expense"} category ${quote(before.name)} to ${quote(after.name)}.`,
         details: [],
       };
+    case "category.archive":
+    case "category.unarchive":
+      return {
+        sentence: `${who} ${event.action === "category.archive" ? "archived" : "unarchived"} the ${after.type === "income" ? "income" : "expense"} category ${quote(after.name)}.`,
+        details: [],
+      };
     case "monthly.target": {
       const month = monthLabel(event.entity_id);
       const previous = targetText(before);

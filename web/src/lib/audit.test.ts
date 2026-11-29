@@ -121,3 +121,15 @@ test("a category rename names the old and new name", () => {
   expect(described.sentence).toBe("partner renamed the expense category “Food” to “Eating out”.");
   expect(described.details).toEqual([]);
 });
+
+test("archiving and unarchiving a category name it", () => {
+  const food = { id: "c1", name: "Food", type: "expense", version: 1, archived: false };
+  const archived = { ...food, version: 2, archived: true };
+  expect(describeAudit(event("category.archive", food, archived), context).sentence).toBe(
+    "You archived the expense category “Food”.",
+  );
+  expect(
+    describeAudit(event("category.unarchive", archived, { ...food, version: 3 }, { actor_email: "partner@example.test" }), context)
+      .sentence,
+  ).toBe("partner unarchived the expense category “Food”.");
+});

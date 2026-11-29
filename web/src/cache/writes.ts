@@ -76,6 +76,16 @@ export function createWrites(api: ApiClient, client: QueryClient) {
         throw problem;
       }
     },
+    async archiveCategory(id: string, o: WriteOptions) {
+      const category = await api.archiveCategory(id, o);
+      effects.categoryArchiveChanged(client, category);
+      return category;
+    },
+    async unarchiveCategory(id: string, o: WriteOptions) {
+      const category = await api.unarchiveCategory(id, o);
+      effects.categoryArchiveChanged(client, category);
+      return category;
+    },
     async updateSettings(input: SettingsUpdate, o: WriteOptions) {
       const settings = await api.updateSettings(input, o);
       effects.settingsUpdated(client, settings);

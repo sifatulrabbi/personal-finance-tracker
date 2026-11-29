@@ -24,6 +24,7 @@ import {
 } from "@/activity/draft";
 import { previousDay } from "@/activity/days";
 import { recentFirst, recentPicks, rememberPick } from "@/activity/recent";
+import { categoryOptions, type CategoryOption } from "@/lib/categories";
 import { dhakaDate } from "@/lib/dates";
 import { parseDecimalInput } from "@/money/decimal";
 import { currencySymbol } from "@/money/format";
@@ -71,6 +72,16 @@ function walletOption(wallet: Wallet, disabled = false): PickOption {
     label: wallet.name,
     detail: details.join(" · ") || undefined,
     disabled: disabled || wallet.archived,
+  };
+}
+
+function categoryChip({ category, held }: CategoryOption): PickOption & { id: string } {
+  return {
+    id: category.id,
+    value: category.id,
+    label: category.name,
+    detail: held ? "Archived" : undefined,
+    disabled: held,
   };
 }
 
@@ -260,7 +271,7 @@ export function RecordForm({
     return archived ? [walletOption(archived, true), ...list] : list;
   };
   const typeCategories = recentFirst(
-    categories.filter((c) => c.type === kind),
+    transfer ? [] : categoryOptions(categories, kind, base?.category_id).map(categoryChip),
     recentCategories,
   );
   const visibleCategories =
@@ -412,7 +423,7 @@ export function RecordForm({
             field="category_id"
             value={draft.category_id}
             onChange={(id) => update("category_id", id)}
-            options={visibleCategories.map((c) => ({ value: c.id, label: c.name }))}
+            options={visibleCategories}
             error={errors.category_id}
             trailing={
               <>
