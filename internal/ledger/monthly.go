@@ -64,9 +64,10 @@ type Expense struct {
 }
 
 // SumMonth totals a month's expenses by category, in arbitrary precision (ADR 0005). categories
-// lists every expense category in display order; each share is the category's spending divided by
-// the month's total spending, rounded half up to hundredths of a percent, and zero when nothing was
-// spent. It returns the total spent and the categories with their spending and shares.
+// lists every expense category in display order, and an archived one is returned only when it has
+// spending; each share is the category's spending divided by the month's total spending, rounded
+// half up to hundredths of a percent, and zero when nothing was spent. It returns the total spent
+// and the categories with their spending and shares.
 func SumMonth(month string, categories []CategorySpending, expenses []Expense) (string, []CategorySpending, error) {
 	amounts := map[string]*big.Int{}
 	for _, c := range categories {
@@ -84,9 +85,12 @@ func SumMonth(month string, categories []CategorySpending, expenses []Expense) (
 		a.Add(a, big.NewInt(ex.BDTMinor))
 		total.Add(total, big.NewInt(ex.BDTMinor))
 	}
-	out := make([]CategorySpending, len(categories))
-	for i, c := range categories {
+	out := make([]CategorySpending, 0, len(categories))
+	for _, c := range categories {
 		n := amounts[c.CategoryID]
+		if c.Archived && n.Sign() == 0 {
+			continue
+		}
 		c.Spent = money.FormatHundredths(n)
 		percent := new(big.Int)
 		if total.Sign() > 0 {
@@ -95,7 +99,7 @@ func SumMonth(month string, categories []CategorySpending, expenses []Expense) (
 			percent.Quo(percent, total)
 		}
 		c.Percentage = money.FormatHundredths(percent)
-		out[i] = c
+		out = append(out, c)
 	}
 	return money.FormatHundredths(total), out, nil
 }

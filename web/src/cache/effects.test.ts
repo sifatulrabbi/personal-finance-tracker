@@ -76,7 +76,7 @@ function seeded() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(keys.wallets, [wallet]);
   client.setQueryData(all, infinite(pagesOf(60)));
-  client.setQueryData(keys.categories, [{ id: "others-expense", name: "Others", type: "expense", version: 1 }]);
+  client.setQueryData(keys.categories, [{ id: "others-expense", name: "Others", type: "expense", version: 1, archived: false }]);
   client.setQueryData(keys.settings, { rate: "125", version: 1, timezone: "Asia/Dhaka", default_currency: "BDT" });
   client.setQueryData(keys.schedules, []);
   client.setQueryData<Bill[]>(keys.dueBills, [
@@ -184,7 +184,7 @@ describe("writes update the cache from the server's record", () => {
 
   test("a new category is appended without touching wallets or records", async () => {
     const client = seeded();
-    const fake = createFakeClient({ createCategory: async () => ({ id: "c9", name: "Pets", type: "income", version: 1 }) });
+    const fake = createFakeClient({ createCategory: async () => ({ id: "c9", name: "Pets", type: "income", version: 1, archived: false }) });
     await createWrites(fake.client, client).createCategory({ name: "Pets", type: "income" }, { key: "k4" });
     expect(client.getQueryData<unknown[]>(keys.categories)).toHaveLength(2);
     expect(invalidated(client, keys.wallets)).toBe(false);
@@ -193,13 +193,33 @@ describe("writes update the cache from the server's record", () => {
 
   test("a renamed category replaces its name everywhere it is listed", async () => {
     const client = seeded();
-    const renamed = { id: "others-expense", name: "Misc", type: "expense" as const, version: 2 };
+    const renamed = { id: "others-expense", name: "Misc", type: "expense" as const, version: 2, archived: false };
     const fake = createFakeClient({ renameCategory: async () => renamed });
     await createWrites(fake.client, client).renameCategory("others-expense", { name: "Misc", version: 1 }, { key: "k5" });
     expect(fake.callsTo("renameCategory")[0]?.args.slice(0, 2)).toEqual(["others-expense", { name: "Misc", version: 1 }]);
     expect(client.getQueryData<Category[]>(keys.categories)).toEqual([renamed]);
     expect(invalidated(client, keys.monthly("2026-09"))).toBe(true);
     expect(invalidated(client, keys.wallets)).toBe(false);
+  });
+
+  test("an archived category stays listed with its new state and monthly reloads", async () => {
+    const client = seeded();
+    const archived = { id: "c9", name: "Pets", type: "expense" as const, version: 2, archived: true };
+    const fake = createFakeClient({ archiveCategory: async () => archived });
+    await createWrites(fake.client, client).archiveCategory("c9", { key: "k7" });
+    expect(fake.callsTo("archiveCategory")[0]?.args[0]).toBe("c9");
+    expect(client.getQueryData<Category[]>(keys.categories)).toContainEqual(archived);
+    expect(invalidated(client, keys.monthly("2026-09"))).toBe(true);
+    expect(invalidated(client, keys.wallets)).toBe(false);
+  });
+
+  test("an unarchived category replaces its archived entry", async () => {
+    const client = seeded();
+    client.setQueryData(keys.categories, [{ id: "c9", name: "Pets", type: "expense", version: 2, archived: true }]);
+    const active = { id: "c9", name: "Pets", type: "expense" as const, version: 3, archived: false };
+    const fake = createFakeClient({ unarchiveCategory: async () => active });
+    await createWrites(fake.client, client).unarchiveCategory("c9", { key: "k8" });
+    expect(client.getQueryData<Category[]>(keys.categories)).toEqual([active]);
   });
 
   test("a stale category rename reloads the categories for the next attempt", async () => {

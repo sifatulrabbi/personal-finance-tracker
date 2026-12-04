@@ -48,6 +48,20 @@ func RenameCategory(old Category, version int, name string) (Category, error) {
 	return out, nil
 }
 
+func IsDefaultCategory(c Category) bool { return c.ID == "others-"+c.Type }
+
+func SetCategoryArchived(old Category, archived bool) (Category, bool, error) {
+	if archived && IsDefaultCategory(old) {
+		return old, false, Invalid("", "Others is the default category and cannot be archived.")
+	}
+	if old.Archived == archived {
+		return old, false, nil
+	}
+	out := old
+	out.Archived, out.Version = archived, old.Version+1
+	return out, true, nil
+}
+
 // NormalizeEmail lowercases and trims an email address and accepts only a bare address.
 func NormalizeEmail(email string) (string, error) {
 	email = strings.ToLower(strings.TrimSpace(email))

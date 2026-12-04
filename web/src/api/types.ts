@@ -19,7 +19,7 @@ export type User = { id: string; email: string; name: string };
 
 export type LoginInput = { email: string; password: string };
 
-export type Category = { id: string; name: string; type: CategoryType; version: number };
+export type Category = { id: string; name: string; type: CategoryType; version: number; archived: boolean };
 export type CategoryInput = { name: string; type: CategoryType };
 export type CategoryRename = { name: string; version: number };
 
@@ -196,6 +196,7 @@ export type MonthlySpending = {
   categories: {
     category_id: string;
     name: string;
+    archived: boolean;
     spent: string;
     percentage: string;
   }[];
@@ -270,6 +271,7 @@ export type ErrorCode =
   | "stale_version"
   | "idempotency_key_reused"
   | "archived_wallet"
+  | "archived_category"
   | "rate_required"
   | "duplicate_name"
   | "already_settled"

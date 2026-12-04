@@ -117,6 +117,15 @@ func newID() string {
 	return hex.EncodeToString(b[:])
 }
 
+func categoryState(tx Tx, id, kind string) (found, archived bool, e error) {
+	c, e := tx.Category(id)
+	if errors.Is(e, ledger.ErrNotFound) {
+		return false, false, nil
+	}
+	found = e == nil && c.Type == kind
+	return found, found && c.Archived, e
+}
+
 // findWallet loads a wallet a rule needs, or nil when it does not exist.
 func findWallet(tx Tx, id string) (*ledger.Wallet, error) {
 	w, e := tx.Wallet(id)

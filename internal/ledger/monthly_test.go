@@ -83,6 +83,15 @@ func TestSumMonthSharesUseActualSpending(t *testing.T) {
 	}
 }
 
+func TestSumMonthListsAnArchivedCategoryOnlyWithSpending(t *testing.T) {
+	categories := []ledger.CategorySpending{{CategoryID: "food", Name: "Food", Archived: true}, {CategoryID: "others-expense", Name: "Others"}, {CategoryID: "rent", Name: "Rent", Archived: true}}
+	_, out, e := ledger.SumMonth("2026-09", categories, []ledger.Expense{{CategoryID: "food", BDTMinor: 300, HasBDT: true}, {CategoryID: "others-expense", BDTMinor: 100, HasBDT: true}})
+	want := []ledger.CategorySpending{{CategoryID: "food", Name: "Food", Archived: true, Spent: "3.00", Percentage: "75.00"}, {CategoryID: "others-expense", Name: "Others", Spent: "1.00", Percentage: "25.00"}}
+	if e != nil || !reflect.DeepEqual(out, want) {
+		t.Fatalf("%+v %v", out, e)
+	}
+}
+
 func TestTotalsKeepCashDebtAndLinkedCardsApart(t *testing.T) {
 	amounts := func(w ledger.Wallet, limit, balance int64) ledger.Wallet {
 		w.SetAmounts(limit, balance)
@@ -144,5 +153,33 @@ func TestSettingsCategoryAndProfileRules(t *testing.T) {
 	}
 	if _, _, e := ledger.Profile("a@b.test", strings.Repeat("x", 121)); e == nil {
 		t.Fatal("long name accepted")
+	}
+}
+
+func TestArchivingACategoryChangesOnlyItsState(t *testing.T) {
+	food := ledger.Category{CategoryInput: ledger.CategoryInput{Name: "Food", Type: "expense"}, ID: "c1", Version: 3}
+	archived := food
+	archived.Archived, archived.Version = true, 4
+	for name, tc := range map[string]struct {
+		old      ledger.Category
+		archive  bool
+		want     ledger.Category
+		changed  bool
+		wantCode string
+	}{
+		"archive":                {food, true, archived, true, ""},
+		"archive again":          {archived, true, archived, false, ""},
+		"unarchive":              {archived, false, ledger.Category{CategoryInput: food.CategoryInput, ID: "c1", Version: 5}, true, ""},
+		"unarchive active":       {food, false, food, false, ""},
+		"archive expense Others": {ledger.Category{CategoryInput: ledger.CategoryInput{Name: "Others", Type: "expense"}, ID: "others-expense", Version: 1}, true, ledger.Category{}, false, "validation_failed"},
+		"archive income Others":  {ledger.Category{CategoryInput: ledger.CategoryInput{Name: "Misc", Type: "income"}, ID: "others-income", Version: 2}, true, ledger.Category{}, false, "validation_failed"},
+	} {
+		if tc.want == (ledger.Category{}) {
+			tc.want = tc.old
+		}
+		got, changed, e := ledger.SetCategoryArchived(tc.old, tc.archive)
+		if code, _ := fieldOf(e); code != tc.wantCode || got != tc.want || changed != tc.changed {
+			t.Errorf("%s: %+v changed=%v %v", name, got, changed, e)
+		}
 	}
 }

@@ -21,6 +21,7 @@ const (
 var statusByCode = map[string]int{
 	ledger.CodeValidationFailed:     http.StatusBadRequest,
 	ledger.CodeArchivedWallet:       http.StatusBadRequest,
+	ledger.CodeArchivedCategory:     http.StatusBadRequest,
 	ledger.CodeRateRequired:         http.StatusBadRequest,
 	ledger.CodeNotCorrectable:       http.StatusBadRequest,
 	ledger.CodeUnauthenticated:      http.StatusUnauthorized,

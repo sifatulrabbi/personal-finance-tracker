@@ -74,10 +74,9 @@ type Tx interface {
 	Categories() ([]ledger.Category, error)
 	Category(id string) (ledger.Category, error)
 	ExpenseCategories() ([]ledger.CategorySpending, error)
-	CategoryExists(id, kind string) (bool, error)
 	CategoryNameTaken(kind, name, exceptID string) (bool, error)
 	InsertCategory(c ledger.Category) error
-	RenameCategory(c ledger.Category) error
+	UpdateCategory(c ledger.Category) error
 
 	// Transactions: a row per record, its revisions, and its wallet entries.
 	InsertTransaction(id string) error

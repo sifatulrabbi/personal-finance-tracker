@@ -120,3 +120,50 @@ func TestCategoryAndMonthlyHTTP(t *testing.T) {
 		t.Fatal(status)
 	}
 }
+
+func TestCategoryArchiveHTTP(t *testing.T) {
+	h := newHousehold(t)
+	signedOut := &http.Client{}
+	if status, _ := request(t, signedOut, "POST", h.base+"/categories/others-expense/archive", map[string]any{}, "signed-out"); status != 401 {
+		t.Fatalf("signed-out archive %d", status)
+	}
+	var wallet ledger.Wallet
+	var category ledger.Category
+	h.me.ok("POST", "/categories", ledger.CategoryInput{Name: "Food", Type: "expense"}, "food", &category)
+	h.me.ok("POST", "/wallets", ledger.WalletInput{Name: "Cash", Type: "physical", OpeningBalance: "1000"}, "wallet", &wallet)
+	want := ledger.Category{CategoryInput: category.CategoryInput, ID: category.ID, Version: 2, Archived: true}
+	for _, attempt := range []struct {
+		m   *member
+		key string
+	}{{h.me, "archive"}, {h.me, "archive"}, {h.spouse, "spouse-archive"}} {
+		var got ledger.Category
+		attempt.m.ok("POST", "/categories/"+category.ID+"/archive", nil, attempt.key, &got)
+		if got != want {
+			t.Fatalf("archive with %s: %+v", attempt.key, got)
+		}
+	}
+	var listed []ledger.Category
+	h.me.ok("GET", "/categories", nil, "", &listed)
+	found := false
+	for _, c := range listed {
+		found = found || c == want
+	}
+	if !found {
+		t.Fatalf("archived category not listed: %+v", listed)
+	}
+	expense := ledger.TransactionInput{Kind: "expense", WalletID: wallet.ID, Amount: "10", Date: "2026-09-14", CategoryID: category.ID}
+	if env := h.me.fails("POST", "/transactions", expense, "archived-expense", 400, "archived_category"); env.Error.Field != "category_id" {
+		t.Fatalf("field: %+v", env)
+	}
+	h.me.fails("POST", "/categories/"+category.ID+"/archive", nil, "", 400, "validation_failed")
+	h.me.fails("POST", "/categories/"+category.ID+"/archive", map[string]any{"version": 2}, "unknown-field", 400, "validation_failed")
+	h.me.fails("POST", "/categories/others-expense/archive", nil, "archive-others", 400, "validation_failed")
+	h.me.fails("POST", "/categories/no-such-category/archive", nil, "archive-unknown", 404, "not_found")
+	h.me.fails("POST", "/categories/no-such-category/unarchive", nil, "unarchive-unknown", 404, "not_found")
+	var active ledger.Category
+	h.spouse.ok("POST", "/categories/"+category.ID+"/unarchive", nil, "unarchive", &active)
+	if active.Archived || active.Version != 3 {
+		t.Fatalf("unarchive: %+v", active)
+	}
+	h.me.ok("POST", "/transactions", expense, "active-expense", nil)
+}

@@ -231,3 +231,51 @@ test("a renamed category relabels its records and survives a partner's rename", 
   const row = page.getByTestId("activity-row").filter({ hasText: "Weekly vegetables" });
   await expect(row).toContainText("Bazaar");
 });
+
+test("an archived category keeps its records but is not offered for new ones", async ({ page }) => {
+  await page.goto("/");
+  await signIn(page);
+  const wallet = await apiWrite(page, "/wallets", { name: "Cash", type: "physical", opening_balance: "1000" });
+  await apiWrite(page, "/transactions", {
+    kind: "expense",
+    wallet_id: wallet.id,
+    amount: "75",
+    date: dhakaToday(),
+    note: "Bus fare",
+    category_id: "expense-transportation",
+  });
+  await page.reload();
+  await navigate(page, "Settings");
+  const expenses = page.getByRole("region", { name: "Expense categories", exact: true });
+  await expect(expenses.getByRole("button", { name: "Archive Others", exact: true })).toHaveCount(0);
+  await expenses.getByRole("button", { name: "Archive Transportation", exact: true }).click();
+  await expect(toast(page, "Category archived")).toBeVisible();
+  await expect(expenses.getByRole("button", { name: "Unarchive Transportation", exact: true })).toBeVisible();
+
+  await navigate(page, "Activity");
+  let sheet = await openAddRecord(page);
+  await expect(categoryRadio(sheet, "Groceries")).toBeVisible();
+  await expect(sheet.getByRole("radio", { name: /^Transportation/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  const row = page.getByTestId("activity-row").filter({ hasText: "Bus fare" });
+  await expect(row).toContainText("Transportation");
+  await row.click();
+  await page.getByRole("button", { name: "Correct record", exact: true }).click();
+  sheet = page.getByRole("dialog");
+  const held = sheet.getByRole("radio", { name: "Transportation · Archived", exact: true });
+  await expect(held).toBeChecked();
+  await expect(held).toBeDisabled();
+  await typeAmount(sheet, "80");
+  await sheet.getByLabel("Reason for correction").fill("Fare went up");
+  await sheet.getByRole("button", { name: "Save correction", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(row).toContainText("Transportation");
+
+  await navigate(page, "Settings");
+  await expenses.getByRole("button", { name: "Unarchive Transportation", exact: true }).click();
+  await expect(toast(page, "Category unarchived")).toBeVisible();
+  await navigate(page, "Activity");
+  sheet = await openAddRecord(page);
+  await expect(categoryRadio(sheet, "Transportation")).toBeEnabled();
+});

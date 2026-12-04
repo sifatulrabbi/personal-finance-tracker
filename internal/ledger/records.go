@@ -98,8 +98,9 @@ type CategoryInput struct {
 
 type Category struct {
 	CategoryInput
-	ID      string `json:"id"`
-	Version int    `json:"version"`
+	ID       string `json:"id"`
+	Version  int    `json:"version"`
+	Archived bool   `json:"archived"`
 }
 
 // ScheduleInput is also the stored schedule payload.
@@ -168,6 +169,7 @@ type MonthlyTarget struct {
 type CategorySpending struct {
 	CategoryID string `json:"category_id"`
 	Name       string `json:"name"`
+	Archived   bool   `json:"archived"`
 	Spent      string `json:"spent"`
 	Percentage string `json:"percentage"`
 }

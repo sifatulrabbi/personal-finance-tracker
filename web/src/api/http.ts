@@ -104,6 +104,8 @@ export function createHttpClient(options: HttpClientOptions = {}): ApiClient {
     categories: () => get("/categories"),
     createCategory: (input, o) => request("POST", "/categories", input, o),
     renameCategory: (id, input, o) => request("PUT", `/categories/${enc(id)}`, input, o),
+    archiveCategory: (id, o) => request("POST", `/categories/${enc(id)}/archive`, {}, o),
+    unarchiveCategory: (id, o) => request("POST", `/categories/${enc(id)}/unarchive`, {}, o),
 
     settings: () => get("/settings"),
     updateSettings: (input, o) => request("PUT", "/settings", input, o),
