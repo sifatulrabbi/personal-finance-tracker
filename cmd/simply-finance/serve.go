@@ -58,6 +58,9 @@ func serve(path string) error {
 		if err != nil {
 			return nil, err
 		}
+		for _, token := range sessions.DeadTokens() {
+			slog.Warn("mcp token cannot authenticate", "token", token.Name, "reason", token.Reason)
+		}
 		return httpapi.New(httpapi.Deps{Finance: finance, Auth: sessions, MCP: mcpapi.New(finance, slog.Default()), Ready: store.Health}, httpapi.Config{
 			Origin:          origin,
 			InsecureCookies: os.Getenv("ALLOW_INSECURE_COOKIES") == "true",

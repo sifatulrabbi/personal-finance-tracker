@@ -124,6 +124,28 @@ func (e tokenEntry) token() (Token, error) {
 
 func (s *Service) HasTokens() bool { return len(s.tokens) > 0 }
 
+type DeadToken struct{ Name, Reason string }
+
+func (s *Service) DeadTokens() []DeadToken {
+	var dead []DeadToken
+	for _, token := range s.tokens {
+		if reason := s.deadReason(token); reason != "" {
+			dead = append(dead, DeadToken{Name: token.name, Reason: reason})
+		}
+	}
+	return dead
+}
+
+func (s *Service) deadReason(token Token) string {
+	if !s.now().Before(token.expires) {
+		return "expired"
+	}
+	if _, allowed := s.users[token.email]; !allowed {
+		return "member_not_allowed"
+	}
+	return ""
+}
+
 func (s *Service) AuthenticateToken(ctx context.Context, secret string) (TokenClient, error) {
 	if len(secret) != tokenLength || !strings.HasPrefix(secret, tokenPrefix) {
 		return TokenClient{}, ledger.ErrUnauthorized
@@ -139,15 +161,14 @@ func (s *Service) AuthenticateToken(ctx context.Context, secret string) (TokenCl
 		return TokenClient{}, ledger.ErrUnauthorized
 	}
 	token := s.tokens[matched]
-	credential, allowed := s.users[token.email]
-	if !s.now().Before(token.expires) || !allowed {
+	if s.deadReason(token) != "" {
 		return TokenClient{}, ledger.ErrUnauthorized
 	}
 	client := TokenClient{Name: token.name}
 	if wait := s.calls[matched].take(s.now()); wait > 0 {
 		return client, &RateLimited{Wait: wait}
 	}
-	member, err := s.store.EnsureUser(ctx, token.email, credential.Name)
+	member, err := s.store.EnsureUser(ctx, token.email, s.users[token.email].Name)
 	if err != nil {
 		return client, err
 	}

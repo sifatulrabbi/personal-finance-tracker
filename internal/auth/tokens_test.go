@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -253,5 +254,19 @@ func TestParallelCallsCannotExceedTheAllowance(t *testing.T) {
 	wg.Wait()
 	if accepted.Load() != 60 {
 		t.Fatal(fmt.Sprint(accepted.Load(), " calls accepted"))
+	}
+}
+
+func TestDeadTokensNamesTheTokensThatCannotAuthenticate(t *testing.T) {
+	_, a := issue(t, 1, "laptop", "member@example.test")
+	_, b := issue(t, 2, "typo", "membre@example.test")
+	now := tokenEpoch
+	s, _ := tokenService(t, func() time.Time { return now }, a, b)
+	if got, want := s.DeadTokens(), []DeadToken{{"typo", "member_not_allowed"}}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	now = now.Add(TokenLifetime)
+	if got, want := s.DeadTokens(), []DeadToken{{"laptop", "expired"}, {"typo", "expired"}}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
