@@ -82,8 +82,8 @@ listed="$(mcp)"
 test "$(tail -n 1 <<<"$listed")" = 200
 grep -q '874.50' <<<"$listed"
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/mcp")" = 401
-docker logs "$container" 2>&1 | grep 'mcp tool call' | grep 'token=smoke' | grep -q 'result=ok'
-if docker logs "$container" 2>&1 | grep -qF "$token"; then
+docker logs "$container" 2>&1 | grep 'mcp tool call' | grep 'token=smoke' | grep 'result=ok' >/dev/null
+if docker logs "$container" 2>&1 | grep -F "$token" >/dev/null; then
   echo 'The container log holds an MCP token.' >&2
   exit 1
 fi
