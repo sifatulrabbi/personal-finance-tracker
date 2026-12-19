@@ -14,7 +14,7 @@ type walletItem struct {
 	Currency     string `json:"currency"`
 	Balance      string `json:"balance,omitempty" jsonschema:"money held, as a decimal string; absent on credit cards and linked debit cards"`
 	Debt         string `json:"debt,omitempty" jsonschema:"money owed, as a decimal string; credit cards only"`
-	BankWalletID string `json:"bank_wallet_id,omitempty" jsonschema:"the bank wallet that a linked debit card draws from and whose balance it uses"`
+	BankWalletID string `json:"bank_wallet_id,omitempty" jsonschema:"the bank wallet that a linked debit card draws from and whose balance it uses; if no listed wallet has this ID, the bank wallet is archived and the card cannot be used for spending"`
 }
 
 type walletList struct {

@@ -116,7 +116,7 @@ Send `Authorization: Bearer <token>`, `Content-Type: application/json`, and `Acc
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `list_wallets` | none | `wallets`: each active wallet's `id`, `name`, `type`, and `currency`, with `balance`, or `debt` on a credit card. Cards also have `card_type`. A linked debit card has `bank_wallet_id` instead of a balance. Account details are never included. |
+| `list_wallets` | none | `wallets`: each active wallet's `id`, `name`, `type`, and `currency`, with `balance`, or `debt` on a credit card. Cards also have `card_type`. A linked debit card has `bank_wallet_id` instead of a balance; if that bank wallet is archived, it is missing from the list and the card cannot be used for spending. Account details are never included. |
 | `list_categories` | optional `type`: `income` or `expense` | `categories`: each active category's `id`, `name`, and `type`. |
 
 A tool that fails returns a result with `isError` and a fixed message; an unexpected fault only says that something went wrong. The server logs one `mcp tool call` line per call, with the token's name, the tool, the result, and the request's `X-Request-ID`.
