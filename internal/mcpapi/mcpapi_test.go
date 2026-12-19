@@ -286,6 +286,41 @@ func TestEveryToolCallLogsOneLineWithoutPrivateData(t *testing.T) {
 	}
 }
 
+func TestAToolCallRefusedBeforeItReachesAToolStillLogsOneLine(t *testing.T) {
+	f := start(t)
+	meta := func(capabilities string) string {
+		return `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"}` + capabilities + `}`
+	}
+	for name, tc := range map[string]struct {
+		version, body string
+		status        int
+		mcpName       []string
+	}{
+		"name is not a string":   {"2025-11-25", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":5}}`, 200, nil},
+		"params null":            {"2025-11-25", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":null}`, 200, nil},
+		"params array":           {"2025-11-25", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":["private"]}`, 200, nil},
+		"no params":              {"2025-11-25", `{"jsonrpc":"2.0","id":1,"method":"tools/call"}`, 400, nil},
+		"no id":                  {"2025-11-25", `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"private"}}`, 400, nil},
+		"unsupported version":    {"2023-01-01", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"private"}}`, 400, nil},
+		"no Mcp-Name header":     {"2026-07-28", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_wallets",` + meta(`,"io.modelcontextprotocol/clientCapabilities":{}`) + `}}`, 400, nil},
+		"no client capabilities": {"2026-07-28", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_wallets",` + meta("") + `}}`, 400, []string{"list_wallets"}},
+	} {
+		before := strings.Count(f.log.String(), "mcp tool call")
+		if status, body := f.post(t, tc.version, tc.body, tc.mcpName...); status != tc.status {
+			t.Errorf("%s: %d %s", name, status, body)
+		}
+		want := `"msg":"mcp tool call","token":"laptop","tool":"unknown","result":"invalid_arguments","request_id":"` + f.requestIDs[len(f.requestIDs)-1] + `"}`
+		if log := f.log.String(); strings.Count(log, "mcp tool call") != before+1 || !strings.Contains(log, want) {
+			t.Errorf("%s: want one line with %s", name, want)
+		}
+	}
+	before := strings.Count(f.log.String(), "mcp tool call")
+	f.post(t, "2025-11-25", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	if log := f.log.String(); strings.Count(log, "mcp tool call") != before || strings.Contains(log, "private") {
+		t.Error(log)
+	}
+}
+
 func TestAStorageFailureWhileLookingUpTheMemberAnswersGenericallyAndRunsNoTool(t *testing.T) {
 	f := start(t)
 	database, e := sql.Open("sqlite", f.path)
@@ -305,7 +340,7 @@ func TestAStorageFailureWhileLookingUpTheMemberAnswersGenericallyAndRunsNoTool(t
 	}
 }
 
-func (f *fixture) post(t *testing.T, version, body string) (int, string) {
+func (f *fixture) post(t *testing.T, version, body string, mcpName ...string) (int, string) {
 	t.Helper()
 	r, e := http.NewRequestWithContext(t.Context(), "POST", f.url, strings.NewReader(body))
 	if e != nil {
@@ -317,6 +352,7 @@ func (f *fixture) post(t *testing.T, version, body string) (int, string) {
 	var message struct{ Method string }
 	json.Unmarshal([]byte(body), &message)
 	r.Header.Set("Mcp-Method", message.Method)
+	r.Header["Mcp-Name"] = mcpName
 	resp, e := f.RoundTrip(r)
 	if e != nil {
 		t.Fatal(e)

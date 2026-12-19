@@ -73,8 +73,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	call := r.Clone(r.Context())
 	call.Header.Del("Authorization")
 	call.Header.Del("Cookie")
-	call.Body, call.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
-	s.mcp.Serve(noStore{w}, call, mcpapi.Caller{Client: client, RequestID: access.requestID})
+	s.mcp.Serve(noStore{w}, call, body, mcpapi.Caller{Client: client, RequestID: access.requestID})
 }
 
 type noStore struct{ http.ResponseWriter }

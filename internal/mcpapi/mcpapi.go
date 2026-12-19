@@ -1,9 +1,12 @@
 package mcpapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -48,8 +51,20 @@ func New(finance *app.Service, logger *slog.Logger) *API {
 	return a
 }
 
-func (a *API) Serve(w http.ResponseWriter, r *http.Request, caller Caller) {
-	a.handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callKey{}, &call{caller: caller})))
+func (a *API) Serve(w http.ResponseWriter, r *http.Request, body []byte, caller Caller) {
+	current := &call{caller: caller}
+	r = r.WithContext(context.WithValue(r.Context(), callKey{}, current))
+	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	a.handler.ServeHTTP(w, r)
+	if !current.logged && isToolCall(body) {
+		a.logLine(current, unknownTool, resultInvalidArguments)
+	}
+}
+
+func isToolCall(body []byte) bool {
+	var message map[string]json.RawMessage
+	var method string
+	return json.Unmarshal(body, &message) == nil && json.Unmarshal(message["method"], &method) == nil && method == toolCallMethod
 }
 
 type callKey struct{}
@@ -57,6 +72,7 @@ type callKey struct{}
 type call struct {
 	caller Caller
 	result string
+	logged bool
 }
 
 const (
@@ -64,6 +80,9 @@ const (
 	resultInternal         = "internal"
 	resultInvalidArguments = "invalid_arguments"
 	resultUnknownTool      = "unknown_tool"
+
+	toolCallMethod = "tools/call"
+	unknownTool    = "unknown"
 )
 
 var errUnexpected = errors.New("Something went wrong on the server. Try again.")
@@ -103,7 +122,7 @@ func (a *API) observe(next mcp.MethodHandler) mcp.MethodHandler {
 		}()
 		result, e = next(ctx, method, request)
 		var protocol *jsonrpc.Error
-		if e != nil && method == "tools/call" && !errors.As(e, &protocol) {
+		if e != nil && method == toolCallMethod && !errors.As(e, &protocol) {
 			current.result = resultInternal
 			a.logger.Error("mcp tool failed", "error_type", fmt.Sprintf("%T", e), "request_id", current.caller.RequestID)
 			e = &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: errUnexpected.Error()}
@@ -119,9 +138,14 @@ func (a *API) logCall(current *call, request mcp.Request) {
 	}
 	tool, result := toolCall.Params.Name, current.result
 	if !a.tools[tool] {
-		tool, result = "unknown", resultUnknownTool
+		tool, result = unknownTool, resultUnknownTool
 	} else if result == "" {
 		result = resultInvalidArguments
 	}
+	a.logLine(current, tool, result)
+}
+
+func (a *API) logLine(current *call, tool, result string) {
+	current.logged = true
 	a.logger.Info("mcp tool call", "token", current.caller.Client.Name, "tool", tool, "result", result, "request_id", current.caller.RequestID)
 }
