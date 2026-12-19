@@ -69,6 +69,8 @@ Startup rejects HTTPS origins with insecure cookies enabled, and HTTP origins wi
 
 An assistant that speaks the Model Context Protocol can list active wallets and categories at `<APP_ORIGIN>/mcp`. Each client has its own token, which acts for one household member and expires 180 days after it was issued (ADR 0017). Without tokens the endpoint does not exist. `docs/api.md` describes the tools.
 
+On an existing install, first rebuild both images with `docker build -t simply-finance .` and `docker compose build`: the first one issues tokens, and the second one is the server. If this release adds migrations, follow the upgrade steps above.
+
 To issue a token, choose a name that differs from every other entry's by more than letter case, and an email from `AUTH_USERS_JSON`:
 
 ```sh
