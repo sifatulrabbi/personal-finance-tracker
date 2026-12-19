@@ -10,7 +10,7 @@ import (
 
 func WithFrontend(api http.Handler, directory string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/healthz" {
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/healthz" || isMCPPath(r.URL.Path) {
 			api.ServeHTTP(w, r)
 			return
 		}

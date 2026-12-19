@@ -11,6 +11,7 @@ import (
 	"simply-finance/internal/app"
 	"simply-finance/internal/auth"
 	"simply-finance/internal/ledger"
+	"simply-finance/internal/mcpapi"
 	"time"
 )
 
@@ -29,6 +30,7 @@ type Config struct {
 type Deps struct {
 	Finance *app.Service
 	Auth    *auth.Service
+	MCP     *mcpapi.API
 	// Ready reports whether the database answers; it backs /healthz.
 	Ready func(context.Context) error
 }
@@ -36,6 +38,7 @@ type Deps struct {
 type Server struct {
 	app    *app.Service
 	auth   *auth.Service
+	mcp    *mcpapi.API
 	ready  func(context.Context) error
 	config Config
 	logger *slog.Logger
@@ -66,11 +69,12 @@ func newServer(deps Deps, config Config) (*Server, error) {
 	if config.InsecureCookies != (origin.Scheme == "http") {
 		return nil, ledger.ErrInvalid
 	}
-	return &Server{app: deps.Finance, auth: deps.Auth, ready: deps.Ready, config: config, logger: config.Logger}, nil
+	return &Server{app: deps.Finance, auth: deps.Auth, mcp: deps.MCP, ready: deps.Ready, config: config, logger: config.Logger}, nil
 }
 
 // handler is the whole API: the public health and login endpoints, then every other /api/ path
-// behind authentication, all inside the access log and the security headers and checks.
+// behind authentication, all inside the access log and the security headers and checks. The MCP
+// endpoint shares only the access log and the headers; it has its own gate (ADR 0017).
 func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
@@ -78,7 +82,7 @@ func (s *Server) handler() http.Handler {
 	private := http.NewServeMux()
 	s.routes(private)
 	mux.Handle("/api/", s.authenticate(jsonErrors(private)))
-	return s.accessLog(s.security(jsonErrors(mux)))
+	return s.accessLog(s.withMCP(s.security(jsonErrors(mux))))
 }
 
 // health reports readiness outside the API: it keeps its {"status":...} body (ADR 0008).

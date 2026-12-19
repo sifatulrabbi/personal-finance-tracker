@@ -26,7 +26,7 @@ func TestFrontendServesOnlyPublicFilesAndPreservesAPI(t *testing.T) {
 	for _, tc := range []struct {
 		path   string
 		status int
-	}{{"/", 200}, {"/wallets", 200}, {"/wallets/", 200}, {"/wallets//", 404}, {"/unknown/nested", 200}, {"/assets/app.js", 200}, {"/assets/missing.js", 404}, {"/assets/missing", 404}, {"/api/v1/wallets", 401}, {"/api", 401}, {"/assets/", 404}, {"/.env", 404}, {"/../finance.sqlite", 404}} {
+	}{{"/", 200}, {"/wallets", 200}, {"/wallets/", 200}, {"/wallets//", 404}, {"/unknown/nested", 200}, {"/assets/app.js", 200}, {"/assets/missing.js", 404}, {"/assets/missing", 404}, {"/api/v1/wallets", 401}, {"/api", 401}, {"/mcp", 401}, {"/mcp/", 401}, {"/mcp/nested", 401}, {"/mcpx", 200}, {"/assets/", 404}, {"/.env", 404}, {"/../finance.sqlite", 404}} {
 		r := httptest.NewRecorder()
 		h.ServeHTTP(r, httptest.NewRequest("GET", tc.path, nil))
 		if r.Code != tc.status {

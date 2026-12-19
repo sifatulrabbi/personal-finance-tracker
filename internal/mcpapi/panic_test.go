@@ -1,0 +1,31 @@
+package mcpapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"simply-finance/internal/auth"
+)
+
+func TestAPanickingToolAnswersGenericallyAndKeepsTheServerRunning(t *testing.T) {
+	var log strings.Builder
+	a := New(nil, slog.New(slog.NewJSONHandler(&log, nil)))
+	addReadTool(a, "explode", "", func(context.Context, struct{}) (struct{}, error) { panic("private value") })
+	for range 2 {
+		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"explode"}}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		w := httptest.NewRecorder()
+		a.Serve(w, r, Caller{Client: auth.TokenClient{Name: "laptop"}, RequestID: "request"})
+		if !strings.Contains(w.Body.String(), "Something went wrong on the server") || strings.Contains(w.Body.String()+log.String(), "private value") {
+			t.Fatalf("%s\n%s", w.Body, log.String())
+		}
+	}
+	if strings.Count(log.String(), `"msg":"mcp tool call","token":"laptop","tool":"explode","result":"internal","request_id":"request"`) != 2 {
+		t.Fatal(log.String())
+	}
+}

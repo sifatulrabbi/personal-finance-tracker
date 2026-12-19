@@ -28,14 +28,9 @@ func input[T any](fn func(*http.Request, T) (any, error)) http.HandlerFunc {
 
 // decode reads exactly one JSON object of at most 32 KB with no unknown fields.
 func decode(w http.ResponseWriter, r *http.Request, out any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 32*1024)
-	defer r.Body.Close()
-	b, e := io.ReadAll(r.Body)
+	b, e := readObject(w, r)
 	if e != nil {
-		return errBodyTooLarge
-	}
-	if len(strings.TrimSpace(string(b))) == 0 || strings.TrimSpace(string(b))[0] != '{' {
-		return errNotOneObject
+		return e
 	}
 	dec := json.NewDecoder(strings.NewReader(string(b)))
 	dec.DisallowUnknownFields()
@@ -51,6 +46,21 @@ func decode(w http.ResponseWriter, r *http.Request, out any) error {
 	}
 	return nil
 }
+
+func readObject(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	defer r.Body.Close()
+	b, e := io.ReadAll(r.Body)
+	if e != nil {
+		return nil, errBodyTooLarge
+	}
+	if len(strings.TrimSpace(string(b))) == 0 || strings.TrimSpace(string(b))[0] != '{' {
+		return nil, errNotOneObject
+	}
+	return b, nil
+}
+
+const maxBodyBytes = 32 * 1024
 
 var (
 	errBodyTooLarge  = &ledger.Error{Code: ledger.CodeValidationFailed, Message: "The request body could not be read or is larger than 32 KB."}

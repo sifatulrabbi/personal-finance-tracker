@@ -17,6 +17,7 @@ import (
 	"simply-finance/internal/auth"
 	"simply-finance/internal/httpapi"
 	"simply-finance/internal/ledger"
+	"simply-finance/internal/mcpapi"
 	"simply-finance/internal/sqlite"
 )
 
@@ -27,6 +28,10 @@ func serve(path string) error {
 	var users []auth.Credential
 	if err := json.Unmarshal([]byte(os.Getenv("AUTH_USERS_JSON")), &users); err != nil {
 		return errors.New("AUTH_USERS_JSON must be a JSON array of emails and password_hash values")
+	}
+	tokens, err := auth.ParseTokens(os.Getenv("MCP_TOKENS_JSON"))
+	if err != nil {
+		return err
 	}
 	proxies, err := httpapi.ParseTrustedProxies(os.Getenv("TRUSTED_PROXY_CIDRS"))
 	if err != nil {
@@ -47,11 +52,11 @@ func serve(path string) error {
 	}
 	handler, err := func() (http.Handler, error) {
 		// Starting auth signs out sessions whose ENV credential was removed or changed.
-		sessions, err := auth.New(context.Background(), store, auth.Config{Users: users, Now: time.Now})
+		sessions, err := auth.New(context.Background(), store, auth.Config{Users: users, Tokens: tokens, Now: time.Now})
 		if err != nil {
 			return nil, err
 		}
-		return httpapi.New(httpapi.Deps{Finance: finance, Auth: sessions, Ready: store.Health}, httpapi.Config{
+		return httpapi.New(httpapi.Deps{Finance: finance, Auth: sessions, MCP: mcpapi.New(finance, slog.Default()), Ready: store.Health}, httpapi.Config{
 			Origin:          env("APP_ORIGIN", "http://localhost:47831"),
 			InsecureCookies: os.Getenv("ALLOW_INSECURE_COOKIES") == "true",
 			TrustedProxies:  proxies,
@@ -75,7 +80,7 @@ func serve(path string) error {
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe() }()
 	// Logged so a deployment behind a proxy can see whether login throttling knows the real client.
-	slog.Info("server starting", "address", server.Addr, "trusted_proxies", len(proxies))
+	slog.Info("server starting", "address", server.Addr, "trusted_proxies", len(proxies), "mcp_tokens", len(tokens))
 	select {
 	case err := <-done:
 		return err

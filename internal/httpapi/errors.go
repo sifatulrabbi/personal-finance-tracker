@@ -44,6 +44,8 @@ var (
 	errRouteNotFound    = &ledger.Error{Code: ledger.CodeNotFound, Message: "No API endpoint matches this path."}
 	errMethodNotAllowed = &ledger.Error{Code: codeMethodNotAllowed, Message: "This endpoint does not accept this method."}
 	errRateLimited      = &ledger.Error{Code: codeRateLimited, Message: "Too many sign-in attempts. Wait for the time in the Retry-After header, then try again."}
+	errInvalidToken     = &ledger.Error{Code: ledger.CodeUnauthenticated, Message: "Send a valid MCP token in the Authorization: Bearer header."}
+	errTokenLimited     = &ledger.Error{Code: codeRateLimited, Message: "This token made too many calls. Wait for the time in the Retry-After header, then try again."}
 	errInternal         = &ledger.Error{Code: codeInternal, Message: "Something went wrong on the server. Try again."}
 )
 
