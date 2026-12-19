@@ -57,7 +57,11 @@ func (a *API) Serve(w http.ResponseWriter, r *http.Request, body []byte, caller 
 	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	a.handler.ServeHTTP(w, r)
 	if !current.logged && isToolCall(body) {
-		a.logLine(current, unknownTool, resultInvalidArguments)
+		result := resultInvalidArguments
+		if r.Context().Err() != nil {
+			result = resultCanceled
+		}
+		a.logLine(current, unknownTool, result)
 	}
 }
 
@@ -79,6 +83,7 @@ const (
 	resultOK               = "ok"
 	resultInternal         = "internal"
 	resultInvalidArguments = "invalid_arguments"
+	resultCanceled         = "canceled"
 	resultUnknownTool      = "unknown_tool"
 
 	toolCallMethod = "tools/call"

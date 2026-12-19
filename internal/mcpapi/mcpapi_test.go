@@ -321,6 +321,20 @@ func TestAToolCallRefusedBeforeItReachesAToolStillLogsOneLine(t *testing.T) {
 	}
 }
 
+func TestAToolCallAbandonedByItsClientIsNotLoggedAsInvalidArguments(t *testing.T) {
+	log := &logBuffer{}
+	a := mcpapi.New(nil, slog.New(slog.NewJSONHandler(log, nil)))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/mcp", nil)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	a.Serve(httptest.NewRecorder(), r, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_wallets"}}`), mcpapi.Caller{Client: auth.TokenClient{Name: "laptop"}, RequestID: "request"})
+	if got := log.String(); strings.Count(got, "mcp tool call") != 1 || !strings.Contains(got, `"result":"canceled"`) {
+		t.Fatal(got)
+	}
+}
+
 func TestAStorageFailureWhileLookingUpTheMemberAnswersGenericallyAndRunsNoTool(t *testing.T) {
 	f := start(t)
 	database, e := sql.Open("sqlite", f.path)
