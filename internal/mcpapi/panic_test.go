@@ -30,3 +30,16 @@ func TestAPanickingToolAnswersGenericallyAndKeepsTheServerRunning(t *testing.T) 
 		t.Fatal(log.String())
 	}
 }
+
+func TestAPanickingWriteAsksForARetryWithTheSameRequestID(t *testing.T) {
+	a := New(nil, slog.New(slog.DiscardHandler))
+	addWriteTool(a, "explode", "", nil, func(context.Context, string, struct{}) (struct{}, error) { panic("private value") })
+	r := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	w := httptest.NewRecorder()
+	a.Serve(w, r, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"explode"}}`), Caller{})
+	if !strings.Contains(w.Body.String(), "Try again with the same request_id and exactly the same arguments.") {
+		t.Error(w.Body)
+	}
+}

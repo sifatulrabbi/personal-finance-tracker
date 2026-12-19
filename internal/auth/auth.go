@@ -58,6 +58,7 @@ type Service struct {
 	limiter *loginLimiter
 	tokens  []Token
 	calls   []*allowance
+	writes  []*allowance
 }
 
 // New validates the configured accounts and signs out every stored session whose account was
@@ -96,7 +97,8 @@ func New(ctx context.Context, store Store, config Config) (*Service, error) {
 	s.limiter = newLoginLimiter(config.Now, emails)
 	s.tokens = config.Tokens
 	for range s.tokens {
-		s.calls = append(s.calls, newAllowance(callsPerMinute, time.Minute))
+		s.calls = append(s.calls, newAllowance(callsPerMinute, time.Minute, s.now))
+		s.writes = append(s.writes, newAllowance(writesPerHour, time.Hour, s.now))
 	}
 	if e := store.ReconcileSessions(ctx, allowed); e != nil {
 		return nil, e
@@ -121,6 +123,8 @@ type RateLimited struct {
 }
 
 func (e *RateLimited) Error() string { return "too many attempts" }
+
+func (e *RateLimited) Seconds() int { return int((e.Wait + time.Second - 1) / time.Second) }
 
 // LoginRequest is one sign-in attempt. Address identifies the client for throttling (see ADR
 // 0009); PreviousToken is the session the client already holds, which a new login replaces.

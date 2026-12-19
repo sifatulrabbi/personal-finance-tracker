@@ -45,7 +45,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func retryAfter(w http.ResponseWriter, limited *auth.RateLimited) {
-	w.Header().Set("Retry-After", strconv.Itoa(int((limited.Wait+time.Second-1)/time.Second)))
+	w.Header().Set("Retry-After", strconv.Itoa(limited.Seconds()))
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {

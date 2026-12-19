@@ -18,6 +18,7 @@ const (
 	CodeAlreadySettled       = "already_settled"
 	CodeNotCorrectable       = "not_correctable"
 	CodeNotFound             = "not_found"
+	CodeAmbiguousName        = "ambiguous_name"
 	CodeUnauthenticated      = "unauthenticated"
 )
 
@@ -40,7 +41,7 @@ func (e *Error) Is(target error) bool {
 	}
 	switch target {
 	case ErrInvalid:
-		return e.Code == CodeValidationFailed || e.Code == CodeArchivedWallet || e.Code == CodeArchivedCategory || e.Code == CodeRateRequired || e.Code == CodeNotCorrectable
+		return e.Code == CodeValidationFailed || e.Code == CodeArchivedWallet || e.Code == CodeArchivedCategory || e.Code == CodeRateRequired || e.Code == CodeNotCorrectable || e.Code == CodeAmbiguousName
 	case ErrConflict:
 		return e.Code == CodeStaleVersion || e.Code == CodeIdempotencyKeyReused || e.Code == CodeDuplicateName || e.Code == CodeAlreadySettled
 	}
@@ -68,6 +69,21 @@ var (
 	// ErrBalanceLimit refuses a write that would take a wallet balance beyond MaxMoney.
 	ErrBalanceLimit = Invalid("amount", "This would take a wallet balance beyond the supported limit.")
 )
+
+var errInvalidRequest = &Error{Code: CodeValidationFailed, Message: "The request is invalid."}
+
+func AsError(err error) (*Error, bool) {
+	var known *Error
+	switch {
+	case errors.As(err, &known):
+		return known, true
+	case errors.Is(err, ErrInvalid):
+		return errInvalidRequest, true
+	case errors.Is(err, ErrConflict):
+		return ErrStaleVersion, true
+	}
+	return nil, false
+}
 
 // Invalid is a validation_failed error naming the input field at fault ("" for none).
 func Invalid(field, message string) error {

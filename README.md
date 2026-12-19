@@ -67,7 +67,7 @@ Startup rejects HTTPS origins with insecure cookies enabled, and HTTP origins wi
 
 ## MCP clients
 
-An assistant that speaks the Model Context Protocol can list active wallets and categories at `<APP_ORIGIN>/mcp`. Each client has its own token, which acts for one household member and expires 180 days after it was issued (ADR 0017). Without tokens the endpoint does not exist. `docs/api.md` describes the tools.
+An assistant that speaks the Model Context Protocol can list active wallets and categories, add an expense, and record a transfer at `<APP_ORIGIN>/mcp`. It cannot correct or void records. Each client has its own token, which acts for one household member and expires 180 days after it was issued (ADR 0017). Without tokens the endpoint does not exist. `docs/api.md` describes the tools.
 
 On an existing install, first rebuild both images with `docker build -t simply-finance .` and `docker compose build`: the first one issues tokens, and the second one is the server. If this release adds migrations, follow the upgrade steps above.
 
@@ -84,6 +84,22 @@ docker run --rm simply-finance mcp-token --name laptop --email you@example.com
 An invalid entry, such as one with a leftover comma after it or a repeated name, stops the whole app from starting, not only `/mcp`. If `server starting` is missing, read the `Error:` line in `docker compose logs finance`, fix `MCP_TOKENS_JSON` or leave it empty to turn `/mcp` off, and recreate the container again.
 
 To rotate a token, issue another one under a new name, add it, recreate the container, and switch the client. Then remove the old entry and recreate the container again. To revoke a token, remove its entry and recreate the container; until then the token keeps working. Removing a member from `AUTH_USERS_JSON` also revokes that member's tokens, once the container is recreated.
+
+To connect a client, choose its Streamable HTTP transport, sometimes called `http`, and give it the URL and the header. Many clients accept a configuration of this shape:
+
+```json
+{
+  "mcpServers": {
+    "simply-finance": {
+      "type": "http",
+      "url": "https://finance.example.com/mcp",
+      "headers": { "Authorization": "Bearer sfmcp_..." }
+    }
+  }
+}
+```
+
+Keep the token out of files that you commit or share. Anyone who has it can read balances and record money as its member until it expires or is revoked. Each token is limited to 60 requests a minute and 30 write calls an hour. Every write carries a request ID, so a client can safely repeat a call that got no answer.
 
 A client whose token or origin is refused always gets the same 401. Check the entry's `expires_at`, whether its email is still in `AUTH_USERS_JSON`, whether the container was recreated, and whether the client sends an `Origin` header other than `APP_ORIGIN`. [The MCP section of `docs/api.md`](docs/api.md#mcp-endpoint) lists the other answers, such as 404 when no tokens are loaded and 429 when a token makes too many requests. Use HTTPS outside your own machine, because the token travels with every request.
 

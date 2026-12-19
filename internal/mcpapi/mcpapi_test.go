@@ -49,7 +49,9 @@ type fixture struct {
 	*apptest.Household
 	path, url, secret string
 	log               *logBuffer
+	mu                sync.Mutex
 	requestIDs        []string
+	served            chan context.Context
 }
 
 func (f *fixture) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -57,6 +59,8 @@ func (f *fixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	r.Header.Set("Authorization", "Bearer "+f.secret)
 	resp, e := http.DefaultTransport.RoundTrip(r)
 	if e == nil {
+		f.mu.Lock()
+		defer f.mu.Unlock()
 		f.requestIDs = append(f.requestIDs, resp.Header.Get("X-Request-ID"))
 	}
 	return resp, e
@@ -64,13 +68,18 @@ func (f *fixture) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func start(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{path: filepath.Join(t.TempDir(), "mcp.sqlite"), log: &logBuffer{}}
+	return startAt(t, time.Now, time.Now)
+}
+
+func startAt(t *testing.T, finance, accountsClock func() time.Time) *fixture {
+	t.Helper()
+	f := &fixture{path: filepath.Join(t.TempDir(), "mcp.sqlite"), log: &logBuffer{}, served: make(chan context.Context, 1000)}
 	var e error
-	if f.Household, e = apptest.Open(f.path, time.Now); e != nil {
+	if f.Household, e = apptest.Open(f.path, finance); e != nil {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { f.Close() })
-	secret, entry, e := auth.IssueToken(rand.Reader, time.Now(), "laptop", "member@example.test")
+	secret, entry, e := auth.IssueToken(rand.Reader, accountsClock(), "laptop", "member@example.test")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -83,7 +92,7 @@ func start(t *testing.T) *fixture {
 	if e != nil {
 		t.Fatal(e)
 	}
-	accounts, e := auth.New(context.Background(), f.Store, auth.Config{Users: []auth.Credential{{Email: "member@example.test", PasswordHash: string(hash), Name: "Member"}}, Tokens: tokens})
+	accounts, e := auth.New(context.Background(), f.Store, auth.Config{Users: []auth.Credential{{Email: "member@example.test", PasswordHash: string(hash), Name: "Member"}}, Tokens: tokens, Now: accountsClock})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -92,7 +101,11 @@ func start(t *testing.T) *fixture {
 	if e != nil {
 		t.Fatal(e)
 	}
-	server := httptest.NewServer(httpapi.WithFrontend(h, t.TempDir()))
+	app := httpapi.WithFrontend(h, t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.served <- r.Context()
+		app.ServeHTTP(w, r)
+	}))
 	t.Cleanup(server.Close)
 	f.url = server.URL + "/mcp"
 	return f
@@ -225,7 +238,7 @@ func TestEveryToolCallLogsOneLineWithoutPrivateData(t *testing.T) {
 	f := start(t)
 	session := f.connect(t)
 	tools, e := session.ListTools(t.Context(), nil)
-	if e != nil || len(tools.Tools) != 2 {
+	if e != nil || len(tools.Tools) != 4 {
 		t.Fatal(tools, e)
 	}
 	type line struct{ Token, Tool, Result, RequestID string }
@@ -239,6 +252,25 @@ func TestEveryToolCallLogsOneLineWithoutPrivateData(t *testing.T) {
 	expect("list_categories", "validation_failed")
 	callTool(t, session, "list_categories", map[string]any{"private-field": "private-value"})
 	expect("list_categories", "invalid_arguments")
+	member, e := f.EnsureUser(t.Context(), "member@example.test", "Member")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, name := range []string{"Private Cash", "Private Bank", "Private Twin", "private twin"} {
+		f.wallet(t, member, ledger.WalletInput{Name: name, Type: "bank", OpeningBalance: "98765.43"})
+	}
+	first, second, third := anotherID(1), anotherID(2), anotherID(3)
+	write := func(tool, result string, arguments map[string]any) {
+		arguments["amount"], arguments["note"] = "4321.09", "private note"
+		callTool(t, session, tool, arguments)
+		expect(tool, result)
+	}
+	write("add_expense", "ok", map[string]any{"wallet": "private cash", "request_id": first})
+	write("add_expense", "idempotency_key_reused", map[string]any{"wallet": "private bank", "request_id": first})
+	write("add_expense", "ambiguous_name", map[string]any{"wallet": "private twin", "request_id": second})
+	write("add_expense", "validation_failed", map[string]any{"wallet": "private cash", "category": "private category", "request_id": second})
+	write("record_transfer", "ok", map[string]any{"from_wallet": "private cash", "to_wallet": "private bank", "request_id": second})
+	write("record_transfer", "not_found", map[string]any{"from_wallet": "private cash", "to_wallet": "private nowhere", "request_id": third})
 	if _, e = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "private-tool"}); e == nil {
 		t.Fatal("called an unknown tool")
 	}
@@ -279,7 +311,7 @@ func TestEveryToolCallLogsOneLineWithoutPrivateData(t *testing.T) {
 		t.Errorf("got %v\nwant %v", got, want)
 	}
 	hash := sha256.Sum256([]byte(f.secret))
-	for _, private := range []string{f.secret, hex.EncodeToString(hash[:]), "private", "no such table", "sfmcp_", "member@example.test"} {
+	for _, private := range []string{f.secret, hex.EncodeToString(hash[:]), "private", "Private", "4321.09", "98765.43", "no such table", "sfmcp_", "member@example.test"} {
 		if strings.Contains(f.log.String(), private) {
 			t.Errorf("log contains %q", private)
 		}

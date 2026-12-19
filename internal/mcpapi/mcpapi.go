@@ -29,7 +29,7 @@ type API struct {
 	finance *app.Service
 	logger  *slog.Logger
 	server  *mcp.Server
-	tools   map[string]bool
+	writes  map[string]bool
 	handler http.Handler
 }
 
@@ -37,13 +37,14 @@ func New(finance *app.Service, logger *slog.Logger) *API {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	a := &API{finance: finance, logger: logger, tools: map[string]bool{}}
+	a := &API{finance: finance, logger: logger, writes: map[string]bool{}}
 	a.server = mcp.NewServer(&mcp.Implementation{Name: "simply-finance", Version: "1"}, &mcp.ServerOptions{
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
 	a.server.AddReceivingMiddleware(a.observe)
 	a.walletTools()
 	a.categoryTools()
+	a.writeTools()
 	a.handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return a.server }, &mcp.StreamableHTTPOptions{
 		Stateless:                  true,
 		JSONResponse:               true,
@@ -90,6 +91,7 @@ const (
 	resultInternal         = "internal"
 	resultInvalidArguments = "invalid_arguments"
 	resultCanceled         = "canceled"
+	resultRateLimited      = "rate_limited"
 	resultUnknownTool      = "unknown_tool"
 
 	toolCallMethod = "tools/call"
@@ -98,28 +100,80 @@ const (
 
 var errAbandoned = &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "The client disconnected before the tool started."}
 
-var errUnexpected = errors.New("Something went wrong on the server. Try again.")
+var (
+	errUnexpected      = errors.New("Something went wrong on the server. Try again.")
+	errUnexpectedWrite = errors.New("Something went wrong on the server. Try again with the same request_id and exactly the same arguments.")
+)
+
+func (a *API) unexpected(tool string) error {
+	if a.writes[tool] {
+		return errUnexpectedWrite
+	}
+	return errUnexpected
+}
+
+var openWorld, destructive = false, false
 
 func addReadTool[In, Out any](a *API, name, description string, run func(context.Context, In) (Out, error)) {
-	closedWorld := false
-	tool := &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closedWorld}}
-	a.tools[name] = true
+	tool := &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &openWorld}}
+	addTool(a, tool, func(ctx context.Context, _ auth.TokenClient, in In) (Out, error) { return run(ctx, in) }, nil)
+}
+
+func addWriteTool[In, Out any](a *API, name, description string, inputs map[string]string, run func(context.Context, string, In) (Out, error)) {
+	tool := &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{DestructiveHint: &destructive, IdempotentHint: true, OpenWorldHint: &openWorld}}
+	addTool(a, tool, func(ctx context.Context, client auth.TokenClient, in In) (Out, error) {
+		if e := client.TakeWrite(); e != nil {
+			var none Out
+			return none, e
+		}
+		return run(ctx, client.Member.ID, in)
+	}, inputs)
+}
+
+func addTool[In, Out any](a *API, tool *mcp.Tool, run func(context.Context, auth.TokenClient, In) (Out, error), inputs map[string]string) {
+	a.writes[tool.Name] = !tool.Annotations.ReadOnlyHint
 	mcp.AddTool(a.server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 		current := ctx.Value(callKey{}).(*call)
-		out, e := run(ctx, in)
-		var known *ledger.Error
-		switch {
-		case e == nil:
+		out, e := run(ctx, current.caller.Client, in)
+		if e == nil {
 			current.result = resultOK
-		case errors.As(e, &known):
-			current.result, e = known.Code, known
-		default:
-			current.result = resultInternal
-			a.logger.Error("mcp tool failed", "tool", name, "error_type", fmt.Sprintf("%T", e), "request_id", current.caller.RequestID)
-			e = errUnexpected
+			return nil, out, nil
+		}
+		current.result, e = describe(e, inputs)
+		if current.result == resultInternal {
+			a.logger.Error("mcp tool failed", "tool", tool.Name, "error_type", fmt.Sprintf("%T", e), "request_id", current.caller.RequestID)
+			e = a.unexpected(tool.Name)
 		}
 		return nil, out, e
 	})
+}
+
+func describe(e error, inputs map[string]string) (result string, shown error) {
+	var limited *auth.RateLimited
+	if errors.As(e, &limited) {
+		return resultRateLimited, fmt.Errorf("This token used up its write calls for the hour. Try again in %d seconds with the same request_id.", limited.Seconds())
+	}
+	known, ok := ledger.AsError(e)
+	if !ok {
+		return resultInternal, e
+	}
+	text, field := known.Message, known.Field
+	if known.Code == ledger.CodeIdempotencyKeyReused {
+		field = "request_id"
+		text = "This request_id was already used with different arguments. To retry, repeat the first call's exact arguments. Use a new UUID only for a different record."
+	}
+	if input := inputs[field]; input != "" {
+		text = input + ": " + text
+	}
+	var ambiguous *ledger.AmbiguousName
+	if errors.As(e, &ambiguous) {
+		matches, e := json.Marshal(ambiguous.Matches)
+		if e != nil {
+			return resultInternal, e
+		}
+		text += " Matches: " + string(matches)
+	}
+	return known.Code, errors.New(text)
 }
 
 func (a *API) observe(next mcp.MethodHandler) mcp.MethodHandler {
@@ -132,7 +186,7 @@ func (a *API) observe(next mcp.MethodHandler) mcp.MethodHandler {
 			if recover() != nil {
 				current.result = resultInternal
 				a.logger.Error("mcp handler panicked", "stack", string(debug.Stack()), "request_id", current.caller.RequestID)
-				result, e = nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: errUnexpected.Error()}
+				result, e = nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: a.unexpected(toolName(request)).Error()}
 			}
 			a.logCall(current, request)
 		}()
@@ -145,10 +199,17 @@ func (a *API) observe(next mcp.MethodHandler) mcp.MethodHandler {
 		if e != nil && method == toolCallMethod && !errors.As(e, &protocol) {
 			current.result = resultInternal
 			a.logger.Error("mcp tool failed", "error_type", fmt.Sprintf("%T", e), "request_id", current.caller.RequestID)
-			e = &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: errUnexpected.Error()}
+			e = &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: a.unexpected(toolName(request)).Error()}
 		}
 		return result, e
 	}
+}
+
+func toolName(request mcp.Request) string {
+	if toolCall, ok := request.(*mcp.CallToolRequest); ok {
+		return toolCall.Params.Name
+	}
+	return ""
 }
 
 func (a *API) logCall(current *call, request mcp.Request) {
@@ -157,7 +218,7 @@ func (a *API) logCall(current *call, request mcp.Request) {
 		return
 	}
 	tool, result := toolCall.Params.Name, current.result
-	if !a.tools[tool] {
+	if _, known := a.writes[tool]; !known {
 		tool, result = unknownTool, resultUnknownTool
 	} else if result == "" {
 		result = resultInvalidArguments
