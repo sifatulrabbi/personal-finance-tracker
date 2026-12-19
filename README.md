@@ -45,11 +45,21 @@ docker run --rm -v simply-finance-data:/data simply-finance migrate
 docker run --rm -v simply-finance-data:/data simply-finance seed
 ```
 
-After building an image, run `bash scripts/smoke-docker.sh simply-finance` to verify non-root startup, authenticated writes, restart persistence, live backup, session removal, and fresh-volume restore with disposable synthetic data. This uses port 47834 by default; set `TEST_PORT` to a free alternative if needed.
+After building an image, run `bash scripts/smoke-docker.sh simply-finance` to verify non-root startup, authenticated writes, restart persistence, live backup, session removal, fresh-volume restore, and per-client login limits behind the Docker gateway with disposable synthetic data. This uses port 47834 by default; set `TEST_PORT` to a free alternative if needed.
 
 For hosting, put an HTTPS reverse proxy in front of port 47831. Set `APP_ORIGIN` to the exact public origin without a trailing slash and set `ALLOW_INSECURE_COOKIES=false`. The bundled Compose file binds only to loopback. Do not expose the HTTP development configuration directly to the internet. Restart the container after changing the allowed users or password hashes.
 
-Login attempts are throttled per client address and per account (ADR 0009). Behind a reverse proxy, set `TRUSTED_PROXY_CIDRS` in `.env.runtime` with the other runtime settings to a comma-separated list of the proxy's addresses or CIDR ranges as the container sees them; for a proxy on the Docker host this is usually the Docker bridge gateway. The startup log line `server starting` reports `trusted_proxies`, so you can confirm it took effect. Only then is the right-most untrusted `X-Forwarded-For` address used as the client. Leave it empty when nothing sits in front of the server, and never list a range that untrusted clients can connect from, or they can choose their own throttling key.
+Login attempts are throttled per client address and per account (ADR 0009). Behind a reverse proxy, set `TRUSTED_PROXY_CIDRS` in `.env.runtime` with the other runtime settings to a comma-separated list of the proxy's addresses or CIDR ranges as the container sees them; the right-most untrusted `X-Forwarded-For` address is used as the client only when the connecting address is in that list. Leave it empty when nothing sits in front of the server, and never list a range that untrusted clients can connect from, or they can choose their own throttling key.
+
+For a proxy on the Docker host, the address is usually the gateway of the container's Docker network. Compose gives the project its own network, so do not assume the default bridge's gateway. With the service running, print the address:
+
+```sh
+docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{"\n"}}{{end}}' "$(docker compose ps -q finance)"
+```
+
+Set `TRUSTED_PROXY_CIDRS` to that address, then run `docker compose up -d --force-recreate finance`; a plain restart does not reload `.env.runtime`. The gateway can change when the network is recreated, for example by `docker compose down` followed by `docker compose up`, so repeat this check afterwards. If the proxy runs in a container on the same network, use that container's address instead. Keep the published port bound to loopback, as `compose.yaml` does: connections through a published port can all appear to come from the gateway, so on an exposed port any client could forge `X-Forwarded-For`.
+
+To confirm the setting took effect, run `docker compose logs finance` and look at the latest start. `server starting` must report `trusted_proxies` as the number of entries you listed. With an HTTPS `APP_ORIGIN` and no entries, the server also logs a warning that names `TRUSTED_PROXY_CIDRS`; startup continues, but all visitors share one login limit. The count shows that the setting was loaded, not that the address is right, so also check that the printed gateway is still in your list. For an end-to-end check, fail to sign in from one device, using a different made-up email each time, until the app says to wait (after 20 failures). Then sign in from a device on another network, such as mobile data: it must succeed. The first network stays blocked for at least 30 seconds.
 
 The server writes one structured access-log line per API request to standard error (`docker compose logs finance`), with a request ID that is also returned in the `X-Request-ID` response header. It records the method, route pattern, status, duration, and acting user ID, and never request bodies, cookies, or query values.
 

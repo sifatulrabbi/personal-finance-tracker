@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // The image has no zoneinfo; the household time zone is embedded.
@@ -50,6 +51,7 @@ func serve(path string) error {
 	if err != nil {
 		return err
 	}
+	origin := env("APP_ORIGIN", "http://localhost:47831")
 	handler, err := func() (http.Handler, error) {
 		// Starting auth signs out sessions whose ENV credential was removed or changed.
 		sessions, err := auth.New(context.Background(), store, auth.Config{Users: users, Tokens: tokens, Now: time.Now})
@@ -57,7 +59,7 @@ func serve(path string) error {
 			return nil, err
 		}
 		return httpapi.New(httpapi.Deps{Finance: finance, Auth: sessions, MCP: mcpapi.New(finance, slog.Default()), Ready: store.Health}, httpapi.Config{
-			Origin:          env("APP_ORIGIN", "http://localhost:47831"),
+			Origin:          origin,
 			InsecureCookies: os.Getenv("ALLOW_INSECURE_COOKIES") == "true",
 			TrustedProxies:  proxies,
 		})
@@ -81,6 +83,9 @@ func serve(path string) error {
 	go func() { done <- server.ListenAndServe() }()
 	// Logged so a deployment behind a proxy can see whether login throttling knows the real client.
 	slog.Info("server starting", "address", server.Addr, "trusted_proxies", len(proxies), "mcp_tokens", len(tokens))
+	if strings.HasPrefix(origin, "https://") && len(proxies) == 0 {
+		slog.Warn("TRUSTED_PROXY_CIDRS is empty: all visitors behind the HTTPS proxy share one login limit, so failed logins by one visitor can block everyone")
+	}
 	select {
 	case err := <-done:
 		return err
