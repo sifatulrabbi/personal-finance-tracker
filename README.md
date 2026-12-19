@@ -69,7 +69,7 @@ Startup rejects HTTPS origins with insecure cookies enabled, and HTTP origins wi
 
 An assistant that speaks the Model Context Protocol can list active wallets and categories at `<APP_ORIGIN>/mcp`. Each client has its own token, which acts for one household member and expires 180 days after it was issued (ADR 0017). Without tokens the endpoint does not exist. `docs/api.md` describes the tools.
 
-To issue a token, choose a name that no other entry uses and an email from `AUTH_USERS_JSON`:
+To issue a token, choose a name that differs from every other entry's by more than letter case, and an email from `AUTH_USERS_JSON`:
 
 ```sh
 docker run --rm simply-finance mcp-token --name laptop --email you@example.com
@@ -77,7 +77,9 @@ docker run --rm simply-finance mcp-token --name laptop --email you@example.com
 
 1. Give the printed token to the client as an `Authorization: Bearer` header. It is shown only once, and the server keeps only its hash.
 2. Add the printed entry to the `MCP_TOKENS_JSON` array in `.env.runtime`, on one line and without surrounding quotes.
-3. Recreate the container with `docker compose up -d --force-recreate finance`. `docker compose restart` does not reload the env file. The log line `server starting` reports the number of entries as `mcp_tokens`.
+3. Recreate the container with `docker compose up -d --force-recreate finance`. `docker compose restart` does not reload the env file. The log line `server starting` reports the number of entries as `mcp_tokens`. Entries that cannot work, because they are expired or their email is not in `AUTH_USERS_JSON`, are counted too, and each gets a warning `mcp token cannot authenticate` with its name and the reason. The check runs only at startup.
+
+An invalid entry, such as one with a leftover comma after it or a repeated name, stops the whole app from starting, not only `/mcp`. If `server starting` is missing, read the `Error:` line in `docker compose logs finance`, fix `MCP_TOKENS_JSON` or leave it empty to turn `/mcp` off, and recreate the container again.
 
 To rotate a token, issue another one under a new name, add it, recreate the container, and switch the client. Then remove the old entry and recreate the container again. To revoke a token, remove its entry and recreate the container; until then the token keeps working. Removing a member from `AUTH_USERS_JSON` also revokes that member's tokens, once the container is recreated.
 
