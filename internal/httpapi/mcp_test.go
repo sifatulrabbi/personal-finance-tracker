@@ -106,6 +106,16 @@ func TestMCPIsNotFoundForEveryMethodWithoutTokens(t *testing.T) {
 	}
 }
 
+func TestMCPNeverLogsATokenSentInTheURL(t *testing.T) {
+	var log syncBuffer
+	secret, entry := issueToken(t, time.Now(), "laptop", "sifatul@example.test")
+	server := mcpServer(t, slog.New(slog.NewJSONHandler(&log, nil)), time.Now, entry)
+	send(t, "POST", server.URL+"/mcp?access_token="+secret, strings.NewReader(pingBody), bearer(secret))
+	if !strings.Contains(log.String(), `"route":"/mcp"`) || strings.Contains(log.String(), secret) {
+		t.Errorf("%s", log.String())
+	}
+}
+
 func TestEveryRefusedMCPRequestGetsTheSameResponse(t *testing.T) {
 	valid, a := issueToken(t, time.Now(), "laptop", "sifatul@example.test")
 	expired, b := issueToken(t, time.Now().Add(-auth.TokenLifetime), "expired", "sifatul@example.test")
