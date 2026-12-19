@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -60,6 +61,14 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	if e != nil {
 		writeError(w, e)
 		return
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if e = dec.Decode(&json.RawMessage{}); e == nil {
+		_, e = dec.Token()
+		if e != io.EOF {
+			writeError(w, errNotOneObject)
+			return
+		}
 	}
 	call := r.Clone(r.Context())
 	call.Header.Del("Authorization")

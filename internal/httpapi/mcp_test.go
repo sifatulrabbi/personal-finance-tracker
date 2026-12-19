@@ -131,6 +131,19 @@ func TestMCPAnswersKeepTheSecurityHeaders(t *testing.T) {
 	}
 }
 
+func TestMCPRefusesABodyWithDataAfterTheFirstObject(t *testing.T) {
+	secret, entry := issueToken(t, time.Now(), "laptop", "sifatul@example.test")
+	server := mcpServer(t, nil, time.Now, entry)
+	for name, body := range map[string]string{
+		"second object": pingBody + pingBody,
+		"garbage":       pingBody + " trailing garbage",
+	} {
+		if resp, dump := send(t, "POST", server.URL+"/mcp", strings.NewReader(body), bearer(secret)); resp.StatusCode != 400 {
+			t.Errorf("%s: %s", name, dump)
+		}
+	}
+}
+
 func TestEveryRefusedMCPRequestGetsTheSameResponse(t *testing.T) {
 	valid, a := issueToken(t, time.Now(), "laptop", "sifatul@example.test")
 	expired, b := issueToken(t, time.Now().Add(-auth.TokenLifetime), "expired", "sifatul@example.test")
