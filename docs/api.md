@@ -1,6 +1,6 @@
 # HTTP API
 
-All application endpoints use `/api/v1`. Amounts and rates are decimal strings, dates are `YYYY-MM-DD` in Asia/Dhaka, and audit timestamps are UTC instants. New timestamps use the fixed-width form `2006-01-02T15:04:05.000000000Z`; older rows may have fewer fraction digits. Authentication uses the `sf_session` HTTP-only cookie. Send `Content-Type: application/json` and `X-CSRF-Protection: 1` on every write, including login. Browser requests must use the configured `APP_ORIGIN`; no cross-origin client access is enabled.
+All application endpoints use `/api/v1`, except the [MCP endpoint](#mcp-endpoint). Amounts and rates are decimal strings, dates are `YYYY-MM-DD` in Asia/Dhaka, and audit timestamps are UTC instants. New timestamps use the fixed-width form `2006-01-02T15:04:05.000000000Z`; older rows may have fewer fraction digits. Authentication uses the `sf_session` HTTP-only cookie. Send `Content-Type: application/json` and `X-CSRF-Protection: 1` on every write, including login. Browser requests must use the configured `APP_ORIGIN`; no cross-origin client access is enabled.
 
 Every financial or settings mutation requires an `Idempotency-Key` header of 1–128 characters. Reuse the key only when retrying the exact same request. Keys and their stored responses are kept for 30 days; a retry within that window replays the first response, and after it the key counts as new, so do not retry a write older than 30 days. Corrections and metadata edits include the previously read `version`. A wallet has two versions: `version` changes only with its metadata (name, details, credit limit, archive status), so recording activity never makes a rename stale; `balance_version` changes with every balance effect and guards adjustments. A wallet edit's key covers only its editable fields, `id`, and `version`, so a retry that echoes refreshed read-only fields such as `balance` still replays. Lists of transactions and audit events page by cursor; see [Lists](#lists).
 
@@ -99,3 +99,24 @@ Omitted and empty recurring-payment amounts both use the occurrence's expected a
 ENV changes take effect on restart. Startup removes sessions for removed or changed credentials so later restoring a user cannot resurrect a revoked session. Sessions expire after seven days. Database profile rows remain for historical attribution.
 
 HTTPS origins require secure cookies (`ALLOW_INSECURE_COOKIES=false`); insecure cookies are only accepted for HTTP development origins. The unauthenticated `/healthz` endpoint performs a bounded SQLite read and returns 200 with `status: ok` or 503 with `status: unavailable`. It does not prove disk write capacity or backup availability.
+
+## MCP endpoint
+
+`POST /mcp` speaks the Model Context Protocol over Streamable HTTP, without sessions and with plain JSON answers. It answers 404 to every method when no tokens are configured. See ADR 0017, and the README for issuing tokens.
+
+Send `Authorization: Bearer <token>`, `Content-Type: application/json`, and `Accept: application/json, text/event-stream`. No cookie, CSRF header, or `Idempotency-Key` is read. These refusals come before the protocol and use the error envelope above:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `validation_failed` | The body is over 32 KB or is not one JSON object. JSON-RPC batches are refused. |
+| 401 | `unauthenticated` | The token is missing, malformed, unknown, or expired, its member is no longer allowed, or the `Origin` is not the app's own. The response does not say which. |
+| 404 | `not_found` | No tokens are configured, or the path is below `/mcp/`. |
+| 405 | `method_not_allowed` | Only `POST` is accepted. |
+| 429 | `rate_limited` | The token made 60 requests within the last minute, the handshake included; wait for `Retry-After` seconds. |
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `list_wallets` | none | `wallets`: each active wallet's `id`, `name`, `type`, and `currency`, with `balance`, or `debt` on a credit card. Cards also have `card_type`. A linked debit card has `bank_wallet_id` instead of a balance. Account details are never included. |
+| `list_categories` | optional `type`: `income` or `expense` | `categories`: each active category's `id`, `name`, and `type`. |
+
+A tool that fails returns a result with `isError` and a fixed message; an unexpected fault only says that something went wrong. The server logs one `mcp tool call` line per call, with the token's name, the tool, the result, and the request's `X-Request-ID`.

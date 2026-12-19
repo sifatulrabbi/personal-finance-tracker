@@ -6,7 +6,7 @@ Simply Finance is a shared household finance tracker for two or more ENV-allowli
 
 - Keep financial rules and authorization in the Go backend behind a versioned HTTP JSON API. The React UI is a client, not a second implementation of the rules.
 - Use SQLite with a persistent data directory. Keep migrations versioned. Depend on Docker for reproducible builds and deployment; use Bun for TypeScript work.
-- Ship one Cobra binary: `serve`, `migrate`, `seed`, and `hash-password`. Database migration and default seeding are explicit operator commands, never server startup behavior. Embed migrations and repeatable seeds separately; prepare test databases explicitly. Preserve applied migrations when adding new versions.
+- Ship one Cobra binary: `serve`, `migrate`, `seed`, `hash-password`, `mcp-token`, and the backup commands. Database migration and default seeding are explicit operator commands, never server startup behavior. Embed migrations and repeatable seeds separately; prepare test databases explicitly. Preserve applied migrations when adding new versions.
 - Finish and verify the backend before building the mobile-first React, shadcn/ui, and Tailwind UI. Preserve one set of domain rules across all future clients.
 - Pass storage, time, and configuration into application services. Keep transport concerns outside financial rules. Prefer small interfaces at actual integration boundaries, not an interface for every type.
 
@@ -25,6 +25,7 @@ Simply Finance is a shared household finance tracker for two or more ENV-allowli
 
 - ENV contains the allowed emails and password hashes. SQLite user profiles do not grant access. No public registration, file uploads, or external authentication service in this version.
 - Derive the acting user from the authenticated session, never from a submitted author field. Both users share the household records.
+- MCP clients use `/mcp` with a per-client token from `MCP_TOKENS_JSON`, checked before any tool runs (ADR 0017). The token works nowhere else, `/mcp` ignores cookies, and the acting user is the token's member. Never log tokens, or the amounts, notes, and names in tool arguments.
 - Never log passwords, hashes, session tokens, or full financial request bodies. Keep real data, ENV files, and SQLite databases out of version control.
 
 ## Verification and changes

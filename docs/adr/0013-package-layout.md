@@ -11,6 +11,8 @@ The backend is now six packages, each depending only on the ones listed before i
 - `internal/auth`: allowed accounts from `AUTH_USERS_JSON`, password checks with the dummy hash, the login limiter (ADR 0009), and session creation, lookup, and revocation. It takes the client's address and the session token as strings and knows nothing about HTTP.
 - `internal/httpapi`: routes, request decoding, the error envelope (ADR 0008), cookies, CSRF and origin checks, the client address behind trusted proxies, and the access log.
 
+ADR 0017 later added `internal/mcpapi`, the MCP tools over the use cases, between `auth` and `httpapi`.
+
 `cmd/simply-finance` wires them: it loads Asia/Dhaka, opens the store, and passes the store to `app.New` and `auth.New` and both services to `httpapi.New`. `internal/apptest` does the same wiring over a migrated temporary database for tests in any package.
 
 There are two interfaces, one per real integration boundary: `app.Store` with its `app.Tx` (the record access available inside one transaction), and `auth.Store` (users and sessions). The SQLite adapter implements both. We chose one wide transaction interface over one interface per record type because every use case runs in exactly one transaction and there is exactly one implementation; smaller interfaces would add names without adding a seam. We deliberately have no in-memory implementation: use cases are proven against SQLite, and pure rules are proven in `ledger` without any store. A test in each of `app` and `sqlite` rejects transaction code that opens a second transaction or uses an outer request context, since the single writer connection would wait for itself.
