@@ -279,7 +279,7 @@ func TestEveryToolCallLogsOneLineWithoutPrivateData(t *testing.T) {
 		t.Errorf("got %v\nwant %v", got, want)
 	}
 	hash := sha256.Sum256([]byte(f.secret))
-	for _, private := range []string{f.secret, hex.EncodeToString(hash[:]), "private", "sfmcp_", "member@example.test"} {
+	for _, private := range []string{f.secret, hex.EncodeToString(hash[:]), "private", "no such table", "sfmcp_", "member@example.test"} {
 		if strings.Contains(f.log.String(), private) {
 			t.Errorf("log contains %q", private)
 		}
