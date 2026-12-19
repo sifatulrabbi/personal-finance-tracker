@@ -65,8 +65,24 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	call.Header.Del("Authorization")
 	call.Header.Del("Cookie")
 	call.Body, call.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
-	s.mcp.Serve(w, call, mcpapi.Caller{Client: client, RequestID: access.requestID})
+	s.mcp.Serve(noStore{w}, call, mcpapi.Caller{Client: client, RequestID: access.requestID})
 }
+
+type noStore struct{ http.ResponseWriter }
+
+func (w noStore) WriteHeader(status int) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w noStore) Write(b []byte) (int, error) {
+	w.Header().Set("Cache-Control", "no-store")
+	return w.ResponseWriter.Write(b)
+}
+
+func (w noStore) Flush() { http.NewResponseController(w.ResponseWriter).Flush() }
+
+func (w noStore) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (s *Server) mcpClient(r *http.Request) (auth.TokenClient, error) {
 	for _, origin := range r.Header.Values("Origin") {

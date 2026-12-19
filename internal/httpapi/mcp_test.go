@@ -116,6 +116,21 @@ func TestMCPNeverLogsATokenSentInTheURL(t *testing.T) {
 	}
 }
 
+func TestMCPAnswersKeepTheSecurityHeaders(t *testing.T) {
+	secret, entry := issueToken(t, time.Now(), "laptop", "sifatul@example.test")
+	server := mcpServer(t, nil, time.Now, entry)
+	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_wallets"}}`
+	for name, tc := range map[string]struct {
+		header http.Header
+		body   string
+	}{"refusal": {http.Header{}, pingBody}, "tool call": {bearer(secret), call}} {
+		resp, _ := send(t, "POST", server.URL+"/mcp", strings.NewReader(tc.body), tc.header)
+		if resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: %v", name, resp.Header)
+		}
+	}
+}
+
 func TestEveryRefusedMCPRequestGetsTheSameResponse(t *testing.T) {
 	valid, a := issueToken(t, time.Now(), "laptop", "sifatul@example.test")
 	expired, b := issueToken(t, time.Now().Add(-auth.TokenLifetime), "expired", "sifatul@example.test")
