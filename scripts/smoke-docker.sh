@@ -22,6 +22,10 @@ if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
 fi
 hash="$(printf %s test-household-password | docker run --rm -i "$image" hash-password)"
 users="[{\"email\":\"test@example.test\",\"password_hash\":\"$hash\",\"name\":\"Synthetic test\"}]"
+docker run --rm "$image" mcp-token --name smoke --email test@example.test >"$temporary/issued"
+token="$(grep '^sfmcp_' "$temporary/issued")"
+grep '^MCP_TOKENS_JSON=' "$temporary/issued" >"$temporary/with-token.env"
+: >"$temporary/without-token.env"
 docker volume create "$source_volume" >/dev/null
 docker volume create "$restore_volume" >/dev/null
 mkdir -m 700 "$backup_dir"
@@ -30,11 +34,16 @@ docker run --rm -v "$source_volume:/data" "$image" seed
 docker run --rm -v "$source_volume:/data" "$image" migrate
 docker run --rm -v "$source_volume:/data" "$image" seed
 start() {
-  local trusted_proxies="${3:-}"
+  local trusted_proxies="${4:-}"
   docker run -d --name "$1" -p "127.0.0.1:$port:47831" \
     -e "AUTH_USERS_JSON=$users" -e "APP_ORIGIN=http://127.0.0.1:$port" -e ALLOW_INSECURE_COOKIES=true \
     -e "TRUSTED_PROXY_CIDRS=$trusted_proxies" \
-    -v "$2:/data" "$image" >/dev/null
+    --env-file "$3" -v "$2:/data" "$image" >/dev/null
+}
+mcp() {
+  curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $token" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    --data '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_wallets"}}' "http://127.0.0.1:$port/mcp"
 }
 ready() {
   for _ in $(seq 1 60); do
@@ -54,7 +63,7 @@ login_status_from() {
     -H 'Content-Type: application/json' -H 'X-CSRF-Protection: 1' \
     -X POST "http://127.0.0.1:$port/api/v1/login" --data "{\"email\":\"$2\",\"password\":\"$3\"}"
 }
-start "$container" "$source_volume"
+start "$container" "$source_volume" "$temporary/with-token.env"
 ready
 gateway="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$container")"
 test -n "$gateway"
@@ -69,6 +78,15 @@ wallet="$(request POST /wallets wallet '{"name":"Backup test","type":"physical",
 wallet_id="$(printf %s "$wallet" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 request POST /transactions expense "{\"kind\":\"expense\",\"wallet_id\":\"$wallet_id\",\"amount\":\"125.50\",\"date\":\"2026-09-14\"}" >/dev/null
 request GET /wallets read | grep -q '874.50'
+listed="$(mcp)"
+test "$(tail -n 1 <<<"$listed")" = 200
+grep -q '874.50' <<<"$listed"
+test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/mcp")" = 401
+docker logs "$container" 2>&1 | grep 'mcp tool call' | grep 'token=smoke' | grep 'result=ok' >/dev/null
+if docker logs "$container" 2>&1 | grep -F "$token" >/dev/null; then
+  echo 'The container log holds an MCP token.' >&2
+  exit 1
+fi
 docker restart "$container" >/dev/null
 ready
 request GET /wallets read | grep -q '874.50'
@@ -78,7 +96,7 @@ test -n "$backup_file"
 docker run --rm -v "$backup_file:/backup/finance.sqlite:ro" "$image" verify-backup --database /backup/finance.sqlite >/dev/null
 docker stop "$container" >/dev/null
 docker run --rm --user 0 --entrypoint /bin/sh -v "$backup_file:/restore/finance.sqlite:ro" -v "$restore_volume:/data" "$image" -c 'set -eu; test -z "$(find /data -mindepth 1 -maxdepth 1 -print -quit)"; cp /restore/finance.sqlite /data/finance.sqlite; chown 10001:10001 /data/finance.sqlite; chmod 600 /data/finance.sqlite'
-start "$restored" "$restore_volume" "$gateway"
+start "$restored" "$restore_volume" "$temporary/without-token.env" "$gateway"
 ready
 if request GET /wallets old-session >/dev/null 2>&1; then
   echo 'Restored backup unexpectedly retained a login session.' >&2
@@ -86,6 +104,7 @@ if request GET /wallets old-session >/dev/null 2>&1; then
 fi
 request POST /login restored-login '{"email":"test@example.test","password":"test-household-password"}' >/dev/null
 request GET /wallets read | grep -q '874.50'
+test "$(mcp | tail -n 1)" = 404
 limited_status=''
 for attempt in $(seq 1 40); do
   limited_status="$(login_status_from 203.0.113.9 "guess$attempt@example.test" wrong-household-password)"
@@ -100,4 +119,4 @@ if [ "$other_status" != 200 ]; then
   echo "Another client behind the trusted gateway $gateway got $other_status instead of signing in." >&2
   exit 1
 fi
-echo 'PASS: non-root container, frontend, authenticated writes, restart persistence, live backup, session scrubbing, fresh-volume restore, and per-client login limits behind the Docker gateway.'
+echo 'PASS: non-root container, frontend, authenticated writes, MCP token and tool call, no MCP without tokens, restart persistence, live backup, session scrubbing, fresh-volume restore, and per-client login limits behind the Docker gateway.'

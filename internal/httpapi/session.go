@@ -32,7 +32,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var limited *auth.RateLimited
 	if errors.As(e, &limited) {
-		w.Header().Set("Retry-After", strconv.Itoa(int((limited.Wait+time.Second-1)/time.Second)))
+		retryAfter(w, limited)
 		writeError(w, errRateLimited)
 		return
 	}
@@ -43,6 +43,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.cookie(w, out.Token, int(auth.SessionLifetime/time.Second))
 	respond(w, out.User, nil)
 }
+
+func retryAfter(w http.ResponseWriter, limited *auth.RateLimited) {
+	w.Header().Set("Retry-After", strconv.Itoa(int((limited.Wait+time.Second-1)/time.Second)))
+}
+
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	c, e := r.Cookie("sf_session")
 	if e == nil {

@@ -250,6 +250,15 @@ func (s *Store) EnsureUser(ctx context.Context, email, name string) (ledger.User
 		return ledger.User{}, e
 	}
 	var u ledger.User
+	e = run(ctx, s.reader, &sql.TxOptions{ReadOnly: true}, func(tx records) error {
+		return tx.QueryRow(`SELECT id,email,name FROM users WHERE email=?`, email).Scan(&u.ID, &u.Email, &u.Name)
+	})
+	if e == nil {
+		return u, nil
+	}
+	if !errors.Is(e, sql.ErrNoRows) {
+		return ledger.User{}, e
+	}
 	e = run(ctx, s.writer, nil, func(tx records) error {
 		if _, e := tx.Exec(`INSERT INTO users VALUES(?,?,?) ON CONFLICT(email) DO NOTHING`, newID(), email, name); e != nil {
 			return e

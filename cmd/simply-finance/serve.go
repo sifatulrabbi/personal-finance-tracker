@@ -18,6 +18,7 @@ import (
 	"simply-finance/internal/auth"
 	"simply-finance/internal/httpapi"
 	"simply-finance/internal/ledger"
+	"simply-finance/internal/mcpapi"
 	"simply-finance/internal/sqlite"
 )
 
@@ -28,6 +29,10 @@ func serve(path string) error {
 	var users []auth.Credential
 	if err := json.Unmarshal([]byte(os.Getenv("AUTH_USERS_JSON")), &users); err != nil {
 		return errors.New("AUTH_USERS_JSON must be a JSON array of emails and password_hash values")
+	}
+	tokens, err := auth.ParseTokens(os.Getenv("MCP_TOKENS_JSON"))
+	if err != nil {
+		return err
 	}
 	proxies, err := httpapi.ParseTrustedProxies(os.Getenv("TRUSTED_PROXY_CIDRS"))
 	if err != nil {
@@ -49,11 +54,14 @@ func serve(path string) error {
 	origin := env("APP_ORIGIN", "http://localhost:47831")
 	handler, err := func() (http.Handler, error) {
 		// Starting auth signs out sessions whose ENV credential was removed or changed.
-		sessions, err := auth.New(context.Background(), store, auth.Config{Users: users, Now: time.Now})
+		sessions, err := auth.New(context.Background(), store, auth.Config{Users: users, Tokens: tokens, Now: time.Now})
 		if err != nil {
 			return nil, err
 		}
-		return httpapi.New(httpapi.Deps{Finance: finance, Auth: sessions, Ready: store.Health}, httpapi.Config{
+		for _, token := range sessions.DeadTokens() {
+			slog.Warn("mcp token cannot authenticate", "token", token.Name, "reason", token.Reason)
+		}
+		return httpapi.New(httpapi.Deps{Finance: finance, Auth: sessions, MCP: mcpapi.New(finance, slog.Default()), Ready: store.Health}, httpapi.Config{
 			Origin:          origin,
 			InsecureCookies: os.Getenv("ALLOW_INSECURE_COOKIES") == "true",
 			TrustedProxies:  proxies,
@@ -77,7 +85,7 @@ func serve(path string) error {
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe() }()
 	// Logged so a deployment behind a proxy can see whether login throttling knows the real client.
-	slog.Info("server starting", "address", server.Addr, "trusted_proxies", len(proxies))
+	slog.Info("server starting", "address", server.Addr, "trusted_proxies", len(proxies), "mcp_tokens", len(tokens))
 	if strings.HasPrefix(origin, "https://") && len(proxies) == 0 {
 		slog.Warn("TRUSTED_PROXY_CIDRS is empty: all visitors behind the HTTPS proxy share one login limit, so failed logins by one visitor can block everyone")
 	}

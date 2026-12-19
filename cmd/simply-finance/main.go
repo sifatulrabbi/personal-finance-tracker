@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"simply-finance/internal/sqlite"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/bcrypt"
@@ -64,6 +66,7 @@ func newCommand() *cobra.Command {
 		_, err = fmt.Fprintln(cmd.OutOrStdout(), string(hash))
 		return err
 	}})
+	root.AddCommand(newMCPTokenCommand(rand.Reader, time.Now))
 	return root
 }
 

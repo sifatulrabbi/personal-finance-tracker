@@ -1,7 +1,8 @@
 // Package auth signs household members in and out. Allowed emails and password hashes come from
 // configuration (ADR 0003), sessions live in the store, and failed logins are throttled per client
 // address and per account (ADR 0009). It knows nothing about HTTP: the transport passes the
-// client's address and the session token, and sets its own cookie.
+// client's address and the session token, and sets its own cookie. It also issues and checks the
+// expiring per-client tokens of the MCP endpoint (ADR 0017).
 package auth
 
 import (
@@ -36,9 +37,10 @@ type Store interface {
 	ReconcileSessions(ctx context.Context, allowed map[string]string) error
 }
 
-// Config is the allowed accounts and the clock.
+// Config is the allowed accounts, the MCP client tokens, and the clock.
 type Config struct {
-	Users []Credential
+	Users  []Credential
+	Tokens []Token
 	// Now is the clock; nil uses time.Now.
 	Now func() time.Time
 }
@@ -54,6 +56,8 @@ type Service struct {
 	dummy   []byte
 	compare func(hash, password []byte) error
 	limiter *loginLimiter
+	tokens  []Token
+	calls   []*allowance
 }
 
 // New validates the configured accounts and signs out every stored session whose account was
@@ -90,6 +94,10 @@ func New(ctx context.Context, store Store, config Config) (*Service, error) {
 		emails = append(emails, email)
 	}
 	s.limiter = newLoginLimiter(config.Now, emails)
+	s.tokens = config.Tokens
+	for range s.tokens {
+		s.calls = append(s.calls, newAllowance(callsPerMinute, time.Minute))
+	}
 	if e := store.ReconcileSessions(ctx, allowed); e != nil {
 		return nil, e
 	}
@@ -105,13 +113,14 @@ func New(ctx context.Context, store Store, config Config) (*Service, error) {
 // ErrLoginFailed is the one answer to a wrong email or password, so it never reveals which.
 var ErrLoginFailed = &ledger.Error{Code: ledger.CodeUnauthenticated, Message: "The email or password is incorrect."}
 
-// RateLimited refuses a login attempt while the client address or the account is throttled.
+// RateLimited refuses a login attempt while the client address or the account is throttled, or a
+// call with a token that used up its allowance.
 type RateLimited struct {
 	// Wait is how long until the next attempt is allowed.
 	Wait time.Duration
 }
 
-func (e *RateLimited) Error() string { return "too many sign-in attempts" }
+func (e *RateLimited) Error() string { return "too many attempts" }
 
 // LoginRequest is one sign-in attempt. Address identifies the client for throttling (see ADR
 // 0009); PreviousToken is the session the client already holds, which a new login replaces.

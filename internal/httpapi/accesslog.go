@@ -12,8 +12,9 @@ import (
 // and the authenticated actor. It is shared through the request context because each mux and the
 // authentication middleware see their own copy of the request.
 type accessEntry struct {
-	route   string
-	actorID string
+	requestID string
+	route     string
+	actorID   string
 }
 type accessKey struct{}
 
@@ -51,7 +52,7 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		}
 		id := hex.EncodeToString(raw[:])
 		w.Header().Set("X-Request-ID", id)
-		e := &accessEntry{}
+		e := &accessEntry{requestID: id}
 		rec := &statusRecorder{ResponseWriter: w}
 		start := time.Now()
 		next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), accessKey{}, e)))

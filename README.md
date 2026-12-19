@@ -34,7 +34,7 @@ docker compose up -d
 
 Open `http://localhost:47831`. The first run has default categories but no financial records. Add wallets and opening balances, then set the USD rate before recording USD activity. Credit-card opening balances mean the amount owed, not available credit.
 
-The image contains one binary at `/app/simply-finance` with `serve`, `migrate`, `seed`, `backup`, `backup-agent`, `verify-backup`, and `hash-password` commands. Run `docker run --rm simply-finance --help` for help. Migrations and seed definitions are embedded in the binary; no repository checkout or mounted SQL files are needed at runtime. `serve` is the image's default command and never migrates, checks schema versions, or seeds the database. Login creates the user's profile; startup retains session revocation enforcement. Database errors are not automatically repaired.
+The image contains one binary at `/app/simply-finance` with `serve`, `migrate`, `seed`, `backup`, `backup-agent`, `verify-backup`, `hash-password`, and `mcp-token` commands. Run `docker run --rm simply-finance --help` for help. Migrations and seed definitions are embedded in the binary; no repository checkout or mounted SQL files are needed at runtime. `serve` is the image's default command and never migrates, checks schema versions, or seeds the database. Login creates the user's profile; startup retains session revocation enforcement. Database errors are not automatically repaired.
 
 For upgrades, back up the database and stop the service before running `migrate`, then run `seed` if you want the release's default data, and start the new image. Both commands can be rerun: migrations skip applied versions and seeds insert only missing defaults. Run only one maintenance command at a time. Seeding never imports private wallets or expenses; the private Sheets importer remains separate. Do not mount an empty volume when you intend to upgrade existing records.
 
@@ -47,7 +47,7 @@ docker run --rm -v simply-finance-data:/data simply-finance seed
 
 After building an image, run `bash scripts/smoke-docker.sh simply-finance` to verify non-root startup, authenticated writes, restart persistence, live backup, session removal, fresh-volume restore, and per-client login limits behind the Docker gateway with disposable synthetic data. This uses port 47834 by default; set `TEST_PORT` to a free alternative if needed.
 
-For hosting, put an HTTPS reverse proxy in front of port 47831. Set `APP_ORIGIN` to the exact public origin without a trailing slash and set `ALLOW_INSECURE_COOKIES=false`. The bundled Compose file binds only to loopback. Do not expose the HTTP development configuration directly to the internet. Restart the container after changing the allowed users or password hashes.
+For hosting, put an HTTPS reverse proxy in front of port 47831. Set `APP_ORIGIN` to the exact public origin without a trailing slash and set `ALLOW_INSECURE_COOKIES=false`. The bundled Compose file binds only to loopback. Do not expose the HTTP development configuration directly to the internet. After changing the allowed users or password hashes, recreate the container with `docker compose up -d --force-recreate finance`; a plain restart keeps the old values.
 
 Login attempts are throttled per client address and per account (ADR 0009). Behind a reverse proxy, set `TRUSTED_PROXY_CIDRS` in `.env.runtime` with the other runtime settings to a comma-separated list of the proxy's addresses or CIDR ranges as the container sees them; the right-most untrusted `X-Forwarded-For` address is used as the client only when the connecting address is in that list. Leave it empty when nothing sits in front of the server, and never list a range that untrusted clients can connect from, or they can choose their own throttling key.
 
@@ -64,6 +64,28 @@ To confirm the setting took effect, run `docker compose logs finance` and look a
 The server writes one structured access-log line per API request to standard error (`docker compose logs finance`), with a request ID that is also returned in the `X-Request-ID` response header. It records the method, route pattern, status, duration, and acting user ID, and never request bodies, cookies, or query values.
 
 Startup rejects HTTPS origins with insecure cookies enabled, and HTTP origins without the explicit development opt-in. `/healthz` checks that SQLite can read application settings within two seconds and returns 503 if unavailable. This is not a write-capacity or disk-space check; monitor free space on the hosting server separately.
+
+## MCP clients
+
+An assistant that speaks the Model Context Protocol can list active wallets and categories at `<APP_ORIGIN>/mcp`. Each client has its own token, which acts for one household member and expires 180 days after it was issued (ADR 0017). Without tokens the endpoint does not exist. `docs/api.md` describes the tools.
+
+On an existing install, first rebuild both images with `docker build -t simply-finance .` and `docker compose build`: the first one issues tokens, and the second one is the server. If this release adds migrations, follow the upgrade steps above.
+
+To issue a token, choose a name that differs from every other entry's by more than letter case, and an email from `AUTH_USERS_JSON`:
+
+```sh
+docker run --rm simply-finance mcp-token --name laptop --email you@example.com
+```
+
+1. Give the printed token to the client as an `Authorization: Bearer` header. It is shown only once, and the server keeps only its hash.
+2. Add the printed entry to the `MCP_TOKENS_JSON` array in `.env.runtime`, on one line and without surrounding quotes.
+3. Recreate the container with `docker compose up -d --force-recreate finance`. `docker compose restart` does not reload the env file. The log line `server starting` reports the number of entries as `mcp_tokens`. Entries that cannot work, because they are expired or their email is not in `AUTH_USERS_JSON`, are counted too, and each gets a warning `mcp token cannot authenticate` with its name and the reason. The check runs only at startup.
+
+An invalid entry, such as one with a leftover comma after it or a repeated name, stops the whole app from starting, not only `/mcp`. If `server starting` is missing, read the `Error:` line in `docker compose logs finance`, fix `MCP_TOKENS_JSON` or leave it empty to turn `/mcp` off, and recreate the container again.
+
+To rotate a token, issue another one under a new name, add it, recreate the container, and switch the client. Then remove the old entry and recreate the container again. To revoke a token, remove its entry and recreate the container; until then the token keeps working. Removing a member from `AUTH_USERS_JSON` also revokes that member's tokens, once the container is recreated.
+
+A client whose token or origin is refused always gets the same 401. Check the entry's `expires_at`, whether its email is still in `AUTH_USERS_JSON`, whether the container was recreated, and whether the client sends an `Origin` header other than `APP_ORIGIN`. [The MCP section of `docs/api.md`](docs/api.md#mcp-endpoint) lists the other answers, such as 404 when no tokens are loaded and 429 when a token makes too many requests. Use HTTPS outside your own machine, because the token travels with every request.
 
 ## Backup and restore
 
@@ -124,6 +146,6 @@ bun run test:e2e
 
 The browser suite builds and starts the actual Go server on port 47833 with a temporary SQLite database and synthetic credentials. It removes its test directory on shutdown. Port 47832 is reserved for the optional Vite development server; 47831 is the application port. Check availability before starting services. On restricted macOS environments, use `GOCACHE=/tmp/simply-finance-go-cache` and allow loopback listeners for HTTP tests.
 
-For local application development, build the binary with `go build -o /tmp/simply-finance ./cmd/simply-finance`. Run `/tmp/simply-finance migrate`, then `/tmp/simply-finance seed`. Configure `AUTH_USERS_JSON`, `APP_ORIGIN`, and `ALLOW_INSECURE_COOKIES` in your process environment, build the frontend, and run `/tmp/simply-finance serve`. The Go process does not auto-load `.env`. Alternatively, run the whole application through Docker Compose. `DATABASE_PATH`, `BACKUP_DIR`, `WEB_DIR`, `LISTEN_ADDR`, and `TRUSTED_PROXY_CIDRS` override the defaults when needed. Database commands and `verify-backup` accept `--database`; backup creation commands also accept `--destination` and `--retain`. Database maintenance, backup, and password hashing do not require authentication configuration.
+For local application development, build the binary with `go build -o /tmp/simply-finance ./cmd/simply-finance`. Run `/tmp/simply-finance migrate`, then `/tmp/simply-finance seed`. Configure `AUTH_USERS_JSON`, `APP_ORIGIN`, and `ALLOW_INSECURE_COOKIES` in your process environment, build the frontend, and run `/tmp/simply-finance serve`. The Go process does not auto-load `.env`. Alternatively, run the whole application through Docker Compose. `DATABASE_PATH`, `BACKUP_DIR`, `WEB_DIR`, `LISTEN_ADDR`, `TRUSTED_PROXY_CIDRS`, and `MCP_TOKENS_JSON` override the defaults when needed. Database commands and `verify-backup` accept `--database`; backup creation commands also accept `--destination` and `--retain`. Database maintenance, backup, password hashing, and token issuing do not require authentication configuration.
 
 See `docs/scope.md` for deliberate omissions, `docs/api.md` for request conventions, and `docs/adr/` for lasting design decisions. New agents should begin with `AGENTS.md`.
