@@ -286,6 +286,25 @@ func TestEveryToolCallLogsOneLineWithoutPrivateData(t *testing.T) {
 	}
 }
 
+func TestAStorageFailureWhileLookingUpTheMemberAnswersGenericallyAndRunsNoTool(t *testing.T) {
+	f := start(t)
+	database, e := sql.Open("sqlite", f.path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer database.Close()
+	if _, e = database.Exec(`ALTER TABLE users RENAME TO private_table`); e != nil {
+		t.Fatal(e)
+	}
+	status, body := f.post(t, "2025-11-25", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_wallets"}}`)
+	if status != 500 || !strings.Contains(body, `"code":"internal"`) || strings.Contains(body, "private_table") || strings.Contains(body, "users") {
+		t.Errorf("%d %s", status, body)
+	}
+	if strings.Contains(f.log.String(), "mcp tool call") {
+		t.Errorf("a tool ran: %s", f.log.String())
+	}
+}
+
 func (f *fixture) post(t *testing.T, version, body string) (int, string) {
 	t.Helper()
 	r, e := http.NewRequestWithContext(t.Context(), "POST", f.url, strings.NewReader(body))
