@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"simply-finance/internal/ledger"
@@ -38,7 +37,6 @@ var statusByCode = map[string]int{
 }
 
 var (
-	errInvalidRequest   = &ledger.Error{Code: ledger.CodeValidationFailed, Message: "The request is invalid."}
 	errForbidden        = &ledger.Error{Code: codeForbidden, Message: "Request origin rejected. Send X-CSRF-Protection: 1 from the app's origin."}
 	errMediaType        = &ledger.Error{Code: codeUnsupportedMediaType, Message: "Send the request body as application/json."}
 	errRouteNotFound    = &ledger.Error{Code: ledger.CodeNotFound, Message: "No API endpoint matches this path."}
@@ -59,14 +57,8 @@ type errorDetail struct {
 // anything else, including a bare sql.ErrNoRows, is an unexpected fault and becomes 500 internal,
 // so a lookup bug is never disguised as "not found".
 func writeError(w http.ResponseWriter, e error) {
-	var fe *ledger.Error
-	switch {
-	case errors.As(e, &fe):
-	case errors.Is(e, ledger.ErrInvalid):
-		fe = errInvalidRequest
-	case errors.Is(e, ledger.ErrConflict):
-		fe = ledger.ErrStaleVersion
-	default:
+	fe, known := ledger.AsError(e)
+	if !known {
 		slog.Error("request failed", "error_type", strings.SplitN(e.Error(), ":", 2)[0])
 		fe = errInternal
 	}

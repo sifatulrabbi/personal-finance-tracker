@@ -239,6 +239,47 @@ func TestEachTokenGetsSixtyCallsInAnyMinute(t *testing.T) {
 	}
 }
 
+func TestEachTokenGetsThirtyWritesInAnyHourBesideItsCalls(t *testing.T) {
+	now := tokenEpoch
+	laptop, a := issue(t, 1, "laptop", "member@example.test")
+	phone, b := issue(t, 2, "phone", "member@example.test")
+	s, _ := tokenService(t, func() time.Time { return now }, a, b)
+	write := func(secret string) time.Duration {
+		t.Helper()
+		client, e := s.AuthenticateToken(context.Background(), secret)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var limited *RateLimited
+		if e = client.TakeWrite(); errors.As(e, &limited) {
+			return limited.Wait
+		}
+		if e != nil {
+			t.Fatal(e)
+		}
+		return 0
+	}
+	for i := range 30 {
+		if wait := write(laptop); wait != 0 {
+			t.Fatalf("write %d waits %s", i+1, wait)
+		}
+		now = now.Add(time.Minute)
+	}
+	if wait := write(laptop); wait != 30*time.Minute {
+		t.Fatalf("write 31 waits %s", wait)
+	}
+	if wait := write(phone); wait != 0 {
+		t.Fatal("one token used another's writes")
+	}
+	now = now.Add(30 * time.Minute)
+	if wait := write(laptop); wait != 0 {
+		t.Fatalf("a refused write must not extend the wait; got %s", wait)
+	}
+	if wait := write(laptop); wait != time.Minute {
+		t.Fatalf("second write after the wait waits %s", wait)
+	}
+}
+
 func TestParallelCallsCannotExceedTheAllowance(t *testing.T) {
 	secret, entry := issue(t, 1, "laptop", "member@example.test")
 	s, _ := tokenService(t, func() time.Time { return tokenEpoch }, entry)

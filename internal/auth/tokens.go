@@ -21,6 +21,7 @@ const (
 	tokenLength    = len(tokenPrefix) + 2*sha256.Size
 	maxTokens      = 100
 	callsPerMinute = 60
+	writesPerHour  = 30
 
 	TokenLifetime = 180 * 24 * time.Hour
 )
@@ -37,7 +38,10 @@ type Token struct {
 type TokenClient struct {
 	Name   string
 	Member ledger.User
+	writes *allowance
 }
+
+func (c TokenClient) TakeWrite() error { return c.writes.take() }
 
 type tokenEntry struct {
 	Name      string    `json:"name"`
@@ -164,9 +168,9 @@ func (s *Service) AuthenticateToken(ctx context.Context, secret string) (TokenCl
 	if s.deadReason(token) != "" {
 		return TokenClient{}, ledger.ErrUnauthorized
 	}
-	client := TokenClient{Name: token.name}
-	if wait := s.calls[matched].take(s.now()); wait > 0 {
-		return client, &RateLimited{Wait: wait}
+	client := TokenClient{Name: token.name, writes: s.writes[matched]}
+	if err := s.calls[matched].take(); err != nil {
+		return client, err
 	}
 	member, err := s.store.EnsureUser(ctx, token.email, s.users[token.email].Name)
 	if err != nil {
