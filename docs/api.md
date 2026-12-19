@@ -6,7 +6,7 @@ Every financial or settings mutation requires an `Idempotency-Key` header of 1â€
 
 ## Errors
 
-Every error response is JSON: `{"error":{"code":"<code>","message":"<human text>","field":"<input name>"}}`. `field` is present only when one input field is at fault; it uses the JSON field name (for example `amount`, `rate`, `wallet_id`, `limit`). Messages are fixed, human-readable text that never echoes submitted values; clients should branch on `code` and may show `message`. See ADR 0008.
+Every error response, except those described under [MCP endpoint](#mcp-endpoint), is JSON: `{"error":{"code":"<code>","message":"<human text>","field":"<input name>"}}`. `field` is present only when one input field is at fault; it uses the JSON field name (for example `amount`, `rate`, `wallet_id`, `limit`). Messages are fixed, human-readable text that never echoes submitted values; clients should branch on `code` and may show `message`. See ADR 0008.
 
 | Code | Status | Meaning and client action |
 | --- | --- | --- |
@@ -114,9 +114,13 @@ Send `Authorization: Bearer <token>`, `Content-Type: application/json`, and `Acc
 | 405 | `method_not_allowed` | Only `POST` is accepted. |
 | 429 | `rate_limited` | The token made 60 requests within the last minute, the handshake included; wait for `Retry-After` seconds. |
 
+Past these checks the answers are the protocol's, so do not expect the envelope. A `Content-Type` other than `application/json` is 415. An `Accept` header without both types, malformed JSON-RPC, an unknown method, or an unsupported protocol version is refused with a 4xx status, usually 400 in plain text. An accepted notification is 202 with no body. These messages can repeat parts of the request.
+
 | Tool | Input | Result |
 | --- | --- | --- |
 | `list_wallets` | none | `wallets`: each active wallet's `id`, `name`, `type`, and `currency`, with `balance`, or `debt` on a credit card. Cards also have `card_type`. A linked debit card has `bank_wallet_id` instead of a balance; if that bank wallet is archived, it is missing from the list and the card cannot be used for spending. Account details are never included. |
 | `list_categories` | optional `type`: `income` or `expense` | `categories`: each active category's `id`, `name`, and `type`. |
 
-A tool that fails returns a result with `isError` and a fixed message; an unexpected fault only says that something went wrong. The server logs one `mcp tool call` line per call, with the token's name, the tool, the result, and the request's `X-Request-ID`.
+A tool that fails returns a result with `isError` and a fixed message; an unexpected fault only says that something went wrong. Arguments that do not match the tool's input also return `isError`, with a message that describes the mismatch and can name the submitted fields. An unknown tool is a JSON-RPC error instead.
+
+The server logs one `mcp tool call` line per `tools/call` request that passes the checks above, with the token's name, the tool, the result, and the request's `X-Request-ID`. A call refused before it reaches a tool is logged as tool `unknown` with result `invalid_arguments`.
