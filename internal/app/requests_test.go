@@ -169,6 +169,35 @@ func TestARequestIDIsRefusedForDifferentInputs(t *testing.T) {
 	}
 }
 
+func TestATransfersRequestIDIsRefusedForDifferentInputs(t *testing.T) {
+	s := openStore(t)
+	u := user(t, s)
+	w := createWallet(t, s, u, "Cash", "BDT", "", "1000")
+	createWallet(t, s, u, "Bank", "BDT", "", "1000")
+	original := app.TransferRequest{Amount: "100", FromWallet: "Cash", ToWallet: "Bank"}
+	if _, e := s.RecordTransfer(ctx, u.ID, requestID, original); e != nil {
+		t.Fatal(e)
+	}
+	for name, edit := range map[string]func(*app.TransferRequest){
+		"amount":          func(in *app.TransferRequest) { in.Amount = "101" },
+		"from wallet":     func(in *app.TransferRequest) { in.FromWallet = "Savings" },
+		"to wallet":       func(in *app.TransferRequest) { in.ToWallet = "Savings" },
+		"date":            func(in *app.TransferRequest) { in.Date = "2026-09-14" },
+		"note":            func(in *app.TransferRequest) { in.Note = "other" },
+		"received amount": func(in *app.TransferRequest) { in.ReceivedAmount = "100" },
+		"rate":            func(in *app.TransferRequest) { in.Rate = "120" },
+	} {
+		changed := original
+		edit(&changed)
+		if _, e := s.RecordTransfer(ctx, u.ID, requestID, changed); !errors.Is(e, ledger.ErrIdempotencyKeyReused) {
+			t.Errorf("%s: %v", name, e)
+		}
+	}
+	if got := balances(t, s)[w.ID]; got != "900.00" {
+		t.Error(got)
+	}
+}
+
 func TestARequestIDMustBeAUUIDAndFailuresLeaveItUnused(t *testing.T) {
 	s := openStore(t)
 	u := user(t, s)

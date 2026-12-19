@@ -10,7 +10,7 @@ type expenseInput struct {
 	Amount    string `json:"amount" jsonschema:"positive amount in the wallet's currency, as a decimal string such as 125.50; never a JSON number"`
 	Wallet    string `json:"wallet" jsonschema:"the wallet that paid: its ID or its exact name, ignoring case"`
 	RequestID string `json:"request_id" jsonschema:"a new random UUID for each expense; to retry a call, send the same UUID with exactly the same arguments, and it is recorded only once"`
-	Date      string `json:"date,omitempty" jsonschema:"YYYY-MM-DD; today in Asia/Dhaka when omitted"`
+	Date      string `json:"date,omitempty" jsonschema:"YYYY-MM-DD; when omitted, today in Asia/Dhaka at the time the call is recorded, so send it if a retry may come after midnight"`
 	Category  string `json:"category,omitempty" jsonschema:"an expense category: its ID or its exact name, ignoring case; Others when omitted"`
 	Note      string `json:"note,omitempty"`
 	Rate      string `json:"rate,omitempty" jsonschema:"BDT per USD as a decimal string, for a USD wallet; the household's default rate when omitted"`
@@ -31,7 +31,7 @@ type transferInput struct {
 	FromWallet     string `json:"from_wallet" jsonschema:"the wallet the money leaves: its ID or its exact name, ignoring case"`
 	ToWallet       string `json:"to_wallet" jsonschema:"the wallet the money reaches, or the credit card being repaid: its ID or its exact name, ignoring case"`
 	RequestID      string `json:"request_id" jsonschema:"a new random UUID for each transfer; to retry a call, send the same UUID with exactly the same arguments, and it is recorded only once"`
-	Date           string `json:"date,omitempty" jsonschema:"YYYY-MM-DD; today in Asia/Dhaka when omitted"`
+	Date           string `json:"date,omitempty" jsonschema:"YYYY-MM-DD; when omitted, today in Asia/Dhaka at the time the call is recorded, so send it if a retry may come after midnight"`
 	Note           string `json:"note,omitempty"`
 	ReceivedAmount string `json:"received_amount,omitempty" jsonschema:"amount received, in the destination wallet's currency, as a decimal string; only needed between BDT and USD, where it is otherwise converted at the rate"`
 	Rate           string `json:"rate,omitempty" jsonschema:"BDT per USD as a decimal string, for a transfer that involves USD; the household's default rate when omitted"`

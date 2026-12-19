@@ -2,6 +2,7 @@ package mcpapi_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -110,7 +111,7 @@ func TestAddExpenseRecordsOnceForTheTokensMember(t *testing.T) {
 		t.Errorf("retry: %v", again)
 	}
 	arguments["amount"] = "7"
-	if refused := callTool(t, session, "add_expense", arguments); !refused.IsError || text(refused) != "request_id: This Idempotency-Key was already used for a different request. Send a new key." {
+	if refused := callTool(t, session, "add_expense", arguments); !refused.IsError || text(refused) != "request_id: This request_id was already used with different arguments. To retry, repeat the first call's exact arguments. Use a new UUID only for a different record." {
 		t.Errorf("%s", text(refused))
 	}
 	arguments["request_id"], arguments["author"] = anotherID(1), "other@example.test"
@@ -129,10 +130,13 @@ func TestRecordTransferRepaysACardAndExchangesCurrencies(t *testing.T) {
 	dollars := f.wallet(t, f.member(t), ledger.WalletInput{Name: "Dollars", Type: "bank", Currency: "USD"})
 	session := f.connect(t)
 	fields(t, callTool(t, session, "record_transfer", map[string]any{"amount": "200", "from_wallet": "cash", "to_wallet": "card", "request_id": anotherID(1), "date": "2026-09-14"}))
-	got := fields(t, callTool(t, session, "record_transfer", map[string]any{"amount": "250", "from_wallet": cash.ID, "to_wallet": dollars.ID, "received_amount": "2", "rate": "125", "request_id": anotherID(2), "date": "2026-09-14"}))
+	got := fields(t, callTool(t, session, "record_transfer", map[string]any{"amount": "250", "from_wallet": cash.ID, "to_wallet": dollars.ID, "received_amount": "2", "rate": "125", "note": "travel", "request_id": anotherID(2), "date": "2026-09-14"}))
 	want := map[string]string{"id": got["id"], "date": "2026-09-14", "amount": "250.00", "from_wallet_id": cash.ID, "to_wallet_id": dollars.ID, "received_amount": "2.00", "rate": "125.000000", "bdt_amount": "250.00"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %v\nwant %v", got, want)
+	}
+	if record, e := f.Transaction(t.Context(), got["id"]); e != nil || record.Note != "travel" {
+		t.Errorf("%+v %v", record, e)
 	}
 	repaid, e := f.Service.Wallet(t.Context(), card.ID)
 	if e != nil || repaid.Debt != "300.00" || f.balance(t, cash.ID) != "550.00" || f.balance(t, dollars.ID) != "2.00" || f.count(t, "expense") != 0 {
@@ -220,6 +224,23 @@ func TestJSONNumbersAreRefusedForAmountsAndRates(t *testing.T) {
 	}
 	if got := strings.Count(f.log.String(), `"result":"invalid_arguments"`); got != 5 || f.count(t, "expense") != 0 {
 		t.Error(got)
+	}
+}
+
+func TestAFailedWriteAsksForARetryWithTheSameRequestID(t *testing.T) {
+	f := start(t)
+	session := f.connect(t)
+	database, e := sql.Open("sqlite", f.path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer database.Close()
+	if _, e = database.Exec(`ALTER TABLE wallets RENAME TO private_table`); e != nil {
+		t.Fatal(e)
+	}
+	failed := callTool(t, session, "add_expense", map[string]any{"amount": "1", "wallet": "Cash", "request_id": requestID})
+	if !failed.IsError || text(failed) != "Something went wrong on the server. Try again with the same request_id and exactly the same arguments." {
+		t.Error(text(failed))
 	}
 }
 
