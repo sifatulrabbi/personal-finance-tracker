@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"simply-finance/internal/apptest"
@@ -184,6 +186,58 @@ func TestServeRejectsMalformedTrustedProxies(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXY_CIDRS") {
 		t.Fatalf("want a TRUSTED_PROXY_CIDRS error, got %v", err)
 	}
+}
+
+func TestServeWarnsWhenHTTPSVisitorsShareOneLoginLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "finance.sqlite")
+	if _, err := execute("migrate", "--database", path); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte("test-household-password"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AUTH_USERS_JSON", `[{"email":"test@example.test","password_hash":"`+string(hash)+`"}]`)
+	t.Setenv("LISTEN_ADDR", "127.0.0.1:-1")
+	for _, tc := range []struct {
+		name, origin, insecureCookies, proxies string
+		warned                                 bool
+	}{
+		{"HTTPS without a trusted proxy", "https://finance.example.test", "false", "", true},
+		{"HTTPS with a trusted proxy", "https://finance.example.test", "false", "192.0.2.1", false},
+		{"HTTP without a trusted proxy", "http://localhost:47831", "true", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("APP_ORIGIN", tc.origin)
+			t.Setenv("ALLOW_INSECURE_COOKIES", tc.insecureCookies)
+			t.Setenv("TRUSTED_PROXY_CIDRS", tc.proxies)
+			logs := captureLogs(t)
+			_, err := execute("serve", "--database", path)
+			if err == nil || !strings.Contains(err.Error(), "listen tcp") {
+				t.Fatalf("serve did not reach listening: %v", err)
+			}
+			warned := strings.Contains(logs.String(), "level=WARN")
+			if warned != tc.warned {
+				t.Fatalf("warned = %v, want %v: %s", warned, tc.warned, logs)
+			}
+			if warned && (!strings.Contains(logs.String(), "TRUSTED_PROXY_CIDRS") || !strings.Contains(logs.String(), "share one login limit")) {
+				t.Fatalf("the warning must name the setting and the consequence: %s", logs)
+			}
+		})
+	}
+}
+
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	logger, output, flags := slog.Default(), log.Writer(), log.Flags()
+	t.Cleanup(func() {
+		slog.SetDefault(logger)
+		log.SetOutput(output)
+		log.SetFlags(flags)
+	})
+	var logs bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	return &logs
 }
 
 func TestHashPasswordCommand(t *testing.T) {
