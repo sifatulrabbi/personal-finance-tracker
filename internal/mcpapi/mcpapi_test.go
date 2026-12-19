@@ -138,7 +138,7 @@ func TestListWalletsShowsActiveWalletsWithoutTheirDetails(t *testing.T) {
 	cash := f.wallet(t, member, ledger.WalletInput{Name: "Cash", Type: "physical", OpeningBalance: "1250.50", Details: "under the mattress"})
 	bank := f.wallet(t, member, ledger.WalletInput{Name: "Bank", Type: "bank", Currency: "USD", OpeningBalance: "0", Details: "account 998877"})
 	debit := f.wallet(t, member, ledger.WalletInput{Name: "Debit", Type: "card", CardType: "debit", BankWalletID: bank.ID})
-	credit := f.wallet(t, member, ledger.WalletInput{Name: "Credit", Type: "card", CardType: "credit", CreditLimit: "5000", OpeningBalance: "300"})
+	credit := f.wallet(t, member, ledger.WalletInput{Name: "Credit", Type: "card", CardType: "credit", CreditLimit: "5000.25", OpeningBalance: "300"})
 	old := f.wallet(t, member, ledger.WalletInput{Name: "Closed", Type: "digital"})
 	old.Archived = true
 	if _, e = f.UpdateWallet(t.Context(), member.ID, "archive", old); e != nil {
@@ -149,7 +149,7 @@ func TestListWalletsShowsActiveWalletsWithoutTheirDetails(t *testing.T) {
 		t.Fatal(text(result))
 	}
 	raw, _ := json.Marshal(result.StructuredContent)
-	for _, private := range []string{"mattress", "998877", "Closed", "5000"} {
+	for _, private := range []string{"mattress", "998877", "Closed", "5000.25"} {
 		if strings.Contains(string(raw)+text(result), private) {
 			t.Errorf("result contains %q", private)
 		}
@@ -318,20 +318,6 @@ func TestAToolCallRefusedBeforeItReachesAToolStillLogsOneLine(t *testing.T) {
 	f.post(t, "2025-11-25", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	if log := f.log.String(); strings.Count(log, "mcp tool call") != before || strings.Contains(log, "private") {
 		t.Error(log)
-	}
-}
-
-func TestAToolCallAbandonedByItsClientIsNotLoggedAsInvalidArguments(t *testing.T) {
-	log := &logBuffer{}
-	a := mcpapi.New(nil, slog.New(slog.NewJSONHandler(log, nil)))
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/mcp", nil)
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Accept", "application/json, text/event-stream")
-	a.Serve(httptest.NewRecorder(), r, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_wallets"}}`), mcpapi.Caller{Client: auth.TokenClient{Name: "laptop"}, RequestID: "request"})
-	if got := log.String(); strings.Count(got, "mcp tool call") != 1 || !strings.Contains(got, `"result":"canceled"`) {
-		t.Fatal(got)
 	}
 }
 

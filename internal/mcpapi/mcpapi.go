@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"sync/atomic"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -52,13 +53,13 @@ func New(finance *app.Service, logger *slog.Logger) *API {
 }
 
 func (a *API) Serve(w http.ResponseWriter, r *http.Request, body []byte, caller Caller) {
-	current := &call{caller: caller}
+	current := &call{caller: caller, request: r.Context()}
 	r = r.WithContext(context.WithValue(r.Context(), callKey{}, current))
 	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	a.handler.ServeHTTP(w, r)
-	if !current.logged && isToolCall(body) {
+	if isToolCall(body) && current.claim() {
 		result := resultInvalidArguments
-		if r.Context().Err() != nil {
+		if current.abandoned() {
 			result = resultCanceled
 		}
 		a.logLine(current, unknownTool, result)
@@ -74,10 +75,15 @@ func isToolCall(body []byte) bool {
 type callKey struct{}
 
 type call struct {
-	caller Caller
-	result string
-	logged bool
+	caller  Caller
+	request context.Context
+	claimed atomic.Bool
+	result  string
 }
+
+func (c *call) claim() bool { return c.claimed.CompareAndSwap(false, true) }
+
+func (c *call) abandoned() bool { return c.request.Err() != nil }
 
 const (
 	resultOK               = "ok"
@@ -89,6 +95,8 @@ const (
 	toolCallMethod = "tools/call"
 	unknownTool    = "unknown"
 )
+
+var errAbandoned = &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "The client disconnected before the tool started."}
 
 var errUnexpected = errors.New("Something went wrong on the server. Try again.")
 
@@ -117,6 +125,9 @@ func addReadTool[In, Out any](a *API, name, description string, run func(context
 func (a *API) observe(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, request mcp.Request) (result mcp.Result, e error) {
 		current := ctx.Value(callKey{}).(*call)
+		if method == toolCallMethod && !current.claim() {
+			return nil, errAbandoned
+		}
 		defer func() {
 			if recover() != nil {
 				current.result = resultInternal
@@ -125,6 +136,10 @@ func (a *API) observe(next mcp.MethodHandler) mcp.MethodHandler {
 			}
 			a.logCall(current, request)
 		}()
+		if method == toolCallMethod && current.abandoned() {
+			current.result = resultCanceled
+			return nil, errAbandoned
+		}
 		result, e = next(ctx, method, request)
 		var protocol *jsonrpc.Error
 		if e != nil && method == toolCallMethod && !errors.As(e, &protocol) {
@@ -151,6 +166,5 @@ func (a *API) logCall(current *call, request mcp.Request) {
 }
 
 func (a *API) logLine(current *call, tool, result string) {
-	current.logged = true
 	a.logger.Info("mcp tool call", "token", current.caller.Client.Name, "tool", tool, "result", result, "request_id", current.caller.RequestID)
 }
