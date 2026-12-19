@@ -83,7 +83,7 @@ An invalid entry, such as one with a leftover comma after it or a repeated name,
 
 To rotate a token, issue another one under a new name, add it, recreate the container, and switch the client. Then remove the old entry and recreate the container again. To revoke a token, remove its entry and recreate the container; until then the token keeps working. Removing a member from `AUTH_USERS_JSON` also revokes that member's tokens, once the container is recreated.
 
-A refused client always gets the same 401. Check the entry's `expires_at`, whether its email is still in `AUTH_USERS_JSON`, and whether the container was recreated. Use HTTPS outside your own machine, because the token travels with every request.
+A client whose token or origin is refused always gets the same 401. Check the entry's `expires_at`, whether its email is still in `AUTH_USERS_JSON`, whether the container was recreated, and whether the client sends an `Origin` header other than `APP_ORIGIN`. [The MCP section of `docs/api.md`](docs/api.md#mcp-endpoint) lists the other answers, such as 404 when no tokens are loaded and 429 when a token makes too many requests. Use HTTPS outside your own machine, because the token travels with every request.
 
 ## Backup and restore
 
