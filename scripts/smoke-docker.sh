@@ -41,9 +41,17 @@ start() {
     --env-file "$3" -v "$2:/data" "$image" >/dev/null
 }
 mcp() {
+  local tool="${1:-list_wallets}" arguments="${2:-}"
+  if [ -z "$arguments" ]; then arguments='{}'; fi
   curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $token" \
     -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-    --data '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_wallets"}}' "http://127.0.0.1:$port/mcp"
+    --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":$arguments}}" "http://127.0.0.1:$port/mcp"
+}
+mcp_record_id() {
+  mcp "$1" "$2" | python3 -c 'import json,sys; body,status=sys.stdin.read().rsplit("\n",1); assert status=="200",status; result=json.loads(body)["result"]; assert not result.get("isError"),result; print(result["structuredContent"]["id"])'
+}
+balances() {
+  request GET /wallets read | python3 -c 'import json,sys; print(*sorted(w["name"]+"="+w["balance"] for w in json.load(sys.stdin)),sep=",")'
 }
 ready() {
   for _ in $(seq 1 60); do
@@ -81,15 +89,26 @@ request GET /wallets read | grep -q '874.50'
 listed="$(mcp)"
 test "$(tail -n 1 <<<"$listed")" = 200
 grep -q '874.50' <<<"$listed"
+request POST /wallets savings '{"name":"Savings test","type":"bank"}' >/dev/null
+expense='{"amount":"24.50","wallet":"backup TEST","note":"synthetic note","request_id":"6f1c1a52-3b0e-4d3c-8a55-0d8f4c1b7e21"}'
+expense_id="$(mcp_record_id add_expense "$expense")"
+mcp_record_id record_transfer '{"amount":"100","from_wallet":"Backup test","to_wallet":"Savings test","request_id":"b1f0f0de-9d0e-4f7c-8f5b-2f6f3a1c9d42"}' >/dev/null
+test "$(mcp_record_id add_expense "$expense")" = "$expense_id"
+test "$(balances)" = 'Backup test=750.00,Savings test=100.00'
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/mcp")" = 401
 docker logs "$container" 2>&1 | grep 'mcp tool call' | grep 'token=smoke' | grep 'result=ok' >/dev/null
 if docker logs "$container" 2>&1 | grep -F "$token" >/dev/null; then
   echo 'The container log holds an MCP token.' >&2
   exit 1
 fi
+if docker logs "$container" 2>&1 | grep -E 'synthetic note|Backup test|backup TEST|Savings test' >/dev/null; then
+  echo 'The container log holds a note or a wallet name from a tool call.' >&2
+  exit 1
+fi
 docker restart "$container" >/dev/null
 ready
-request GET /wallets read | grep -q '874.50'
+test "$(mcp_record_id add_expense "$expense")" = "$expense_id"
+test "$(balances)" = 'Backup test=750.00,Savings test=100.00'
 docker run --rm -v "$source_volume:/data" -v "$backup_dir:/backups" "$image" backup --destination /backups >/dev/null
 backup_file="$(find "$backup_dir" -maxdepth 1 -type f -name 'simply-finance-*.sqlite' -print -quit)"
 test -n "$backup_file"
@@ -103,7 +122,7 @@ if request GET /wallets old-session >/dev/null 2>&1; then
   exit 1
 fi
 request POST /login restored-login '{"email":"test@example.test","password":"test-household-password"}' >/dev/null
-request GET /wallets read | grep -q '874.50'
+test "$(balances)" = 'Backup test=750.00,Savings test=100.00'
 test "$(mcp | tail -n 1)" = 404
 limited_status=''
 for attempt in $(seq 1 40); do
@@ -119,4 +138,4 @@ if [ "$other_status" != 200 ]; then
   echo "Another client behind the trusted gateway $gateway got $other_status instead of signing in." >&2
   exit 1
 fi
-echo 'PASS: non-root container, frontend, authenticated writes, MCP token and tool call, no MCP without tokens, restart persistence, live backup, session scrubbing, fresh-volume restore, and per-client login limits behind the Docker gateway.'
+echo 'PASS: non-root container, frontend, authenticated writes, MCP token, reads, writes, and a retry that records once, no MCP without tokens, restart persistence, live backup, session scrubbing, fresh-volume restore, and per-client login limits behind the Docker gateway.'

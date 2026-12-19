@@ -1,0 +1,11 @@
+# Resolve a request's names inside its write
+
+An MCP client records spending by naming a wallet or category the way its user does, and may leave out the date. Its connection can drop before the answer arrives, so every write must be safe to repeat. The web app sends resolved IDs and an explicit date, and `CreateTransaction` fingerprints those. Resolving names and today's date before that call would make an honest retry look like a different request after midnight, a rename, or an archive, and the client would then try a new key and record the money twice.
+
+`AddExpense` and `RecordTransfer` in `internal/app` therefore fingerprint the request as it was sent, and resolve names and defaults inside the same write transaction, only when the request is new. They then use the same path as any other new record. The request ID must be a UUID. Its key is the lower-case UUID after a prefix that contains a line break, which an HTTP header cannot carry, so it can never meet an `Idempotency-Key` of the same member.
+
+Choosing a record by name is a rule, so it is in `internal/ledger`. An ID comes before a name, because it is the only reference that stays exact and is what an ambiguous answer tells the client to send. Names match whole, ignoring case; two active records that differ only by case are ambiguous rather than guessed at. Archived records are considered only when no active one matches, so they cannot block a name that is in use, and naming one gives the archived error instead of "not found".
+
+Domain messages never echo values (ADR 0008). An ambiguous name is the exception the client needs: a typed error carries the matches apart from its message, `internal/mcpapi` adds them to the answer, and logs hold only the error's code.
+
+Each token also gets 30 write calls in any 60 minutes, kept in `internal/auth` beside its 60 requests a minute (ADR 0017). The authenticated client carries its allowance, so `internal/mcpapi` can spend it without knowing about HTTP. Retries and refused calls count, because a limit on a runaway client must not depend on what it sends; the refusal tells it to wait and reuse the same request ID, which is safe whether or not an earlier attempt was recorded.

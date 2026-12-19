@@ -25,7 +25,7 @@ Simply Finance is a shared household finance tracker for two or more ENV-allowli
 
 - ENV contains the allowed emails and password hashes. SQLite user profiles do not grant access. No public registration, file uploads, or external authentication service in this version.
 - Derive the acting user from the authenticated session, never from a submitted author field. Both users share the household records.
-- MCP clients use `/mcp` with a per-client token from `MCP_TOKENS_JSON`, checked before any tool runs (ADR 0017). The token works nowhere else, `/mcp` ignores cookies, and the acting user is the token's member. Never log tokens, or the amounts, notes, and names in tool arguments.
+- MCP clients use `/mcp` with a per-client token from `MCP_TOKENS_JSON`, checked before any tool runs (ADR 0017). The token works nowhere else, `/mcp` ignores cookies, and the acting user is the token's member. Its writes fingerprint the request as sent and resolve names and defaults inside the write transaction (ADR 0018). Never log tokens, or the amounts, notes, and names in tool arguments.
 - Never log passwords, hashes, session tokens, or full financial request bodies. Keep real data, ENV files, and SQLite databases out of version control.
 
 ## Verification and changes
