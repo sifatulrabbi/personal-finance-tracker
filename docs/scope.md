@@ -11,7 +11,7 @@
 - A mobile-first React, TypeScript, shadcn/ui, and Tailwind web client. No separate desktop design work.
 - Flat income and expense categories with one category per income or expense, category creation in Settings and record forms, renaming and archiving in Settings, and Others defaults. Recurring bills carry an expense category.
 - Monthly actual spending in BDT, category shares of that spending, and a single versioned monthly target. No category-level budgets.
-- A Model Context Protocol endpoint that lists active wallets and categories, adds expenses, and records transfers for clients holding a per-client token. It does not correct or void records.
+- A Model Context Protocol endpoint that lists active wallets, categories, and records, adds expenses, records transfers, and corrects records for clients holding a per-client token. It does not void records.
 - A locally buildable Docker image, persistent SQLite storage, reproducible tests, and concise setup and recovery instructions.
 
 ## Excluded

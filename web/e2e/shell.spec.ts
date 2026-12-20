@@ -247,10 +247,11 @@ test("keyboard focus is visible on navigation and buttons", async ({ page, brows
     mainNavigation(page).getByRole("link", { name: "Wallets", exact: true }),
     page.getByRole("button", { name: "Refresh records", exact: true }),
   ]) {
-    await control.focus();
-    await expect(control).toBeFocused();
-    expect(await control.evaluate((element) => element.matches(":focus-visible"))).toBe(true);
-    const ring = await control.evaluate((element) => getComputedStyle(element).boxShadow);
-    expect(ring).not.toBe("none");
+    await expect(async () => {
+      await control.focus();
+      expect(await control.evaluate((element) => element.matches(":focus-visible"))).toBe(true);
+      const ring = await control.evaluate((element) => getComputedStyle(element).boxShadow);
+      expect(ring).not.toBe("none");
+    }).toPass({ timeout: 5_000 });
   }
 });

@@ -141,18 +141,22 @@ func (s *Service) ReviseTransaction(ctx context.Context, actor, key, tid string,
 		if e != nil {
 			return old, e
 		}
-		if e = ledger.CheckRevisable(old, version, void, in.Reason); e != nil {
-			return old, e
-		}
-		previous, e := tx.CurrentEntries(tid, version)
-		if e != nil {
-			return old, e
-		}
-		if void {
-			return s.voidTransaction(tx, actor, old, in.Reason, previous)
-		}
-		return s.correctTransaction(tx, actor, old, in, previous)
+		return s.revise(tx, actor, old, version, in, void)
 	})
+}
+
+func (s *Service) revise(tx Tx, actor string, old ledger.Transaction, version int, in ledger.TransactionInput, void bool) (ledger.Transaction, error) {
+	if e := ledger.CheckRevisable(old, version, void, in.Reason); e != nil {
+		return old, e
+	}
+	previous, e := tx.CurrentEntries(old.ID, version)
+	if e != nil {
+		return old, e
+	}
+	if void {
+		return s.voidTransaction(tx, actor, old, in.Reason, previous)
+	}
+	return s.correctTransaction(tx, actor, old, in, previous)
 }
 
 func (s *Service) correctTransaction(tx Tx, actor string, old ledger.Transaction, in ledger.TransactionInput, previous []Entry) (ledger.Transaction, error) {

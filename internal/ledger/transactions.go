@@ -124,7 +124,11 @@ func PrepareRecord(in TransactionInput, f RecordFacts) (Transaction, []Effect, e
 	} else if in.ReceivedAmountFormula != "" {
 		return r, nil, Invalid("received_amount_formula", "Only transfers have a received amount.")
 	}
-	rate, err := recordRate(in, w, to, f.DefaultRate)
+	defaultRate := f.DefaultRate
+	if f.Prior != nil && keepsNoRate(prior, in, w, to) {
+		defaultRate = ""
+	}
+	rate, err := recordRate(in, w, to, defaultRate)
 	if err != nil {
 		return r, nil, err
 	}
@@ -162,6 +166,12 @@ func PrepareRecord(in TransactionInput, f RecordFacts) (Transaction, []Effect, e
 		}
 	}
 	return r, []Effect{{w.LedgerID(), -amount, "wallet_id"}, {to.LedgerID(), received, "to_wallet_id"}}, nil
+}
+
+func keepsNoRate(prior Transaction, in TransactionInput, from, to Wallet) bool {
+	sameWallets := in.WalletID == prior.WalletID && in.ToWalletID == prior.ToWalletID
+	convertsNothing := in.ReceivedAmount != "" || from.Currency == to.Currency
+	return in.Kind == "transfer" && prior.Rate == "" && sameWallets && convertsNothing
 }
 
 // recordRate selects a record's rate. A rate is required only when a value must be converted: a
@@ -327,6 +337,21 @@ func CorrectionInput(old Transaction, in TransactionInput) (TransactionInput, er
 	}
 	if in.Kind != old.Kind {
 		return in, Invalid("kind", "A record's kind cannot change. Void it and record a new one.")
+	}
+	return in, nil
+}
+
+type Currencies struct{ From, To string }
+
+func CarryAmounts(old Transaction, in TransactionInput, was, now Currencies) (TransactionInput, error) {
+	if in.Amount == "" {
+		if was.From != now.From {
+			return in, Invalid("amount", "The new wallet has a different currency. Send the amount in that currency.")
+		}
+		in.Amount = old.Amount
+	}
+	if in.ReceivedAmount == "" && was == now && was.From != was.To {
+		in.ReceivedAmount = old.ReceivedAmount
 	}
 	return in, nil
 }

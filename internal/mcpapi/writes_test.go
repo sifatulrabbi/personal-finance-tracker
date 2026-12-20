@@ -79,7 +79,7 @@ func TestWriteToolsDescribeThemselvesAsSafeToRetry(t *testing.T) {
 		}
 		writes++
 		a := tool.Annotations
-		if a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint || !a.IdempotentHint || a.OpenWorldHint == nil || *a.OpenWorldHint {
+		if a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint != (tool.Name == "correct_record") || !a.IdempotentHint || a.OpenWorldHint == nil || *a.OpenWorldHint {
 			t.Errorf("%s: %+v", tool.Name, a)
 		}
 		schema, _ := json.Marshal(tool.InputSchema)
@@ -87,7 +87,7 @@ func TestWriteToolsDescribeThemselvesAsSafeToRetry(t *testing.T) {
 			t.Errorf("%s: %s", tool.Name, schema)
 		}
 	}
-	if writes != 2 {
+	if writes != 3 {
 		t.Error(writes)
 	}
 }
@@ -111,7 +111,7 @@ func TestAddExpenseRecordsOnceForTheTokensMember(t *testing.T) {
 		t.Errorf("retry: %v", again)
 	}
 	arguments["amount"] = "7"
-	if refused := callTool(t, session, "add_expense", arguments); !refused.IsError || text(refused) != "request_id: This request_id was already used with different arguments. To retry, repeat the first call's exact arguments. Use a new UUID only for a different record." {
+	if refused := callTool(t, session, "add_expense", arguments); !refused.IsError || text(refused) != "request_id: This request_id was already used with different arguments. To retry, repeat the first call's exact arguments. Use a new UUID only for a different expense, transfer, or correction." {
 		t.Errorf("%s", text(refused))
 	}
 	arguments["request_id"], arguments["author"] = anotherID(1), "other@example.test"

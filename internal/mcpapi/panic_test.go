@@ -33,7 +33,7 @@ func TestAPanickingToolAnswersGenericallyAndKeepsTheServerRunning(t *testing.T) 
 
 func TestAPanickingWriteAsksForARetryWithTheSameRequestID(t *testing.T) {
 	a := New(nil, slog.New(slog.DiscardHandler))
-	addWriteTool(a, "explode", "", nil, func(context.Context, string, struct{}) (struct{}, error) { panic("private value") })
+	addWriteTool(a, "explode", "", false, nil, func(context.Context, string, struct{}) (struct{}, error) { panic("private value") })
 	r := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Accept", "application/json, text/event-stream")
