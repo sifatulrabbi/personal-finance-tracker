@@ -130,3 +130,26 @@ func TestListRecordsPagesWithoutRepeatsAndLeavesOutVoidedRecords(t *testing.T) {
 		t.Error("accepted an unreadable cursor")
 	}
 }
+
+func TestListRecordsFiltersByDate(t *testing.T) {
+	f := start(t)
+	cash := f.cash(t)
+	for n, date := range []string{"2026-09-13", "2026-09-14", "2026-09-15"} {
+		if _, e := f.CreateTransaction(t.Context(), f.member(t).ID, anotherID(n), ledger.TransactionInput{Kind: "expense", WalletID: cash.ID, Amount: "1", Date: date}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	session := f.connect(t)
+	for want, filter := range map[string]map[string]any{
+		"2026-09-15 2026-09-14": {"kind": "expense", "from": "2026-09-14"},
+		"2026-09-14 2026-09-13": {"kind": "expense", "to": "2026-09-14"},
+	} {
+		var dates []string
+		for _, r := range f.list(t, session, filter).Records {
+			dates = append(dates, r["date"].(string))
+		}
+		if got := strings.Join(dates, " "); got != want {
+			t.Errorf("%v: got %s, want %s", filter, got, want)
+		}
+	}
+}
