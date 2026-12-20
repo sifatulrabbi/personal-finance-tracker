@@ -21,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/crypto/bcrypt"
 
+	"simply-finance/internal/app"
 	"simply-finance/internal/apptest"
 	"simply-finance/internal/auth"
 	"simply-finance/internal/httpapi"
@@ -238,7 +239,7 @@ func TestEveryToolCallLogsOneLineWithoutPrivateData(t *testing.T) {
 	f := start(t)
 	session := f.connect(t)
 	tools, e := session.ListTools(t.Context(), nil)
-	if e != nil || len(tools.Tools) != 4 {
+	if e != nil || len(tools.Tools) != 6 {
 		t.Fatal(tools, e)
 	}
 	type line struct{ Token, Tool, Result, RequestID string }
@@ -271,6 +272,13 @@ func TestEveryToolCallLogsOneLineWithoutPrivateData(t *testing.T) {
 	write("add_expense", "validation_failed", map[string]any{"wallet": "private cash", "category": "private category", "request_id": second})
 	write("record_transfer", "ok", map[string]any{"from_wallet": "private cash", "to_wallet": "private bank", "request_id": second})
 	write("record_transfer", "not_found", map[string]any{"from_wallet": "private cash", "to_wallet": "private nowhere", "request_id": third})
+	records, e := f.TransactionsPage(t.Context(), app.TransactionFilter{Kind: "expense"}, "", 1)
+	if e != nil {
+		t.Fatal(e)
+	}
+	write("correct_record", "ok", map[string]any{"id": records.Items[0].ID, "version": 1, "wallet": "private bank", "reason": "private reason", "request_id": third})
+	callTool(t, session, "list_records", map[string]any{"kind": "expense"})
+	expect("list_records", "ok")
 	if _, e = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "private-tool"}); e == nil {
 		t.Fatal("called an unknown tool")
 	}

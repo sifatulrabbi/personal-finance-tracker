@@ -331,6 +331,21 @@ func CorrectionInput(old Transaction, in TransactionInput) (TransactionInput, er
 	return in, nil
 }
 
+type Currencies struct{ From, To string }
+
+func CarryAmounts(old Transaction, in TransactionInput, was, now Currencies) (TransactionInput, error) {
+	if in.Amount == "" {
+		if was.From != now.From {
+			return in, Invalid("amount", "The new wallet has a different currency. Send the amount in that currency.")
+		}
+		in.Amount = old.Amount
+	}
+	if in.ReceivedAmount == "" && was == now && was.From != was.To {
+		in.ReceivedAmount = old.ReceivedAmount
+	}
+	return in, nil
+}
+
 // Void is the revision that voids old: its content is kept, with the reason and the voided flag.
 func Void(old Transaction, reason string) Transaction {
 	old.Reason = reason

@@ -44,6 +44,7 @@ func New(finance *app.Service, logger *slog.Logger) *API {
 	a.server.AddReceivingMiddleware(a.observe)
 	a.walletTools()
 	a.categoryTools()
+	a.recordTools()
 	a.writeTools()
 	a.handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return a.server }, &mcp.StreamableHTTPOptions{
 		Stateless:                  true,
@@ -112,14 +113,14 @@ func (a *API) unexpected(tool string) error {
 	return errUnexpected
 }
 
-var openWorld, destructive = false, false
+var openWorld = false
 
 func addReadTool[In, Out any](a *API, name, description string, run func(context.Context, In) (Out, error)) {
 	tool := &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &openWorld}}
 	addTool(a, tool, func(ctx context.Context, _ auth.TokenClient, in In) (Out, error) { return run(ctx, in) }, nil)
 }
 
-func addWriteTool[In, Out any](a *API, name, description string, inputs map[string]string, run func(context.Context, string, In) (Out, error)) {
+func addWriteTool[In, Out any](a *API, name, description string, destructive bool, inputs map[string]string, run func(context.Context, string, In) (Out, error)) {
 	tool := &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{DestructiveHint: &destructive, IdempotentHint: true, OpenWorldHint: &openWorld}}
 	addTool(a, tool, func(ctx context.Context, client auth.TokenClient, in In) (Out, error) {
 		if e := client.TakeWrite(); e != nil {

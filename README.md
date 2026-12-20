@@ -67,7 +67,7 @@ Startup rejects HTTPS origins with insecure cookies enabled, and HTTP origins wi
 
 ## MCP clients
 
-An assistant that speaks the Model Context Protocol can list active wallets and categories, add an expense, and record a transfer at `<APP_ORIGIN>/mcp`. It cannot correct or void records. Each client has its own token, which acts for one household member and expires 180 days after it was issued (ADR 0017). Without tokens the endpoint does not exist. `docs/api.md` describes the tools.
+An assistant that speaks the Model Context Protocol can list active wallets, categories, and records, add an expense, record a transfer, and correct a record at `<APP_ORIGIN>/mcp`. A correction keeps the prior version in the record's history. It cannot void records. Each client has its own token, which acts for one household member and expires 180 days after it was issued (ADR 0017). Without tokens the endpoint does not exist. `docs/api.md` describes the tools.
 
 On an existing install, first rebuild both images with `docker build -t simply-finance .` and `docker compose build`: the first one issues tokens, and the second one is the server. If this release adds migrations, follow the upgrade steps above.
 
@@ -99,7 +99,7 @@ To connect a client, choose its Streamable HTTP transport, sometimes called `htt
 }
 ```
 
-Keep the token out of files that you commit or share. Anyone who has it can read balances and record money as its member until it expires or is revoked. Each token is limited to 60 requests a minute and 30 write calls an hour. Every write carries a request ID, so a client can safely repeat a call that got no answer.
+Keep the token out of files that you commit or share. Anyone who has it can read balances and every record with its note, and record or correct money as its member until it expires or is revoked. Each token is limited to 60 requests a minute and 30 write calls an hour. Every write carries a request ID, so a client can safely repeat a call that got no answer.
 
 A client whose token or origin is refused always gets the same 401. Check the entry's `expires_at`, whether its email is still in `AUTH_USERS_JSON`, whether the container was recreated, and whether the client sends an `Origin` header other than `APP_ORIGIN`. [The MCP section of `docs/api.md`](docs/api.md#mcp-endpoint) lists the other answers, such as 404 when no tokens are loaded and 429 when a token makes too many requests. Use HTTPS outside your own machine, because the token travels with every request.
 

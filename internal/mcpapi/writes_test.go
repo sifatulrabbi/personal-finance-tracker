@@ -79,7 +79,7 @@ func TestWriteToolsDescribeThemselvesAsSafeToRetry(t *testing.T) {
 		}
 		writes++
 		a := tool.Annotations
-		if a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint || !a.IdempotentHint || a.OpenWorldHint == nil || *a.OpenWorldHint {
+		if a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint != (tool.Name == "correct_record") || !a.IdempotentHint || a.OpenWorldHint == nil || *a.OpenWorldHint {
 			t.Errorf("%s: %+v", tool.Name, a)
 		}
 		schema, _ := json.Marshal(tool.InputSchema)
@@ -87,7 +87,7 @@ func TestWriteToolsDescribeThemselvesAsSafeToRetry(t *testing.T) {
 			t.Errorf("%s: %s", tool.Name, schema)
 		}
 	}
-	if writes != 2 {
+	if writes != 3 {
 		t.Error(writes)
 	}
 }

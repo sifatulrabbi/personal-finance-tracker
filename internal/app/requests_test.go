@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -367,3 +368,5 @@ func TestParallelRequestsWithOneIDRecordOnce(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func anotherRequest(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", n) }

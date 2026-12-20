@@ -95,6 +95,10 @@ expense_id="$(mcp_record_id add_expense "$expense")"
 mcp_record_id record_transfer '{"amount":"100","from_wallet":"Backup test","to_wallet":"Savings test","request_id":"b1f0f0de-9d0e-4f7c-8f5b-2f6f3a1c9d42"}' >/dev/null
 test "$(mcp_record_id add_expense "$expense")" = "$expense_id"
 test "$(balances)" = 'Backup test=750.00,Savings test=100.00'
+grep -q "$expense_id" <<<"$(mcp list_records '{"kind":"expense"}')"
+correction="{\"id\":\"$expense_id\",\"version\":1,\"amount\":\"20\",\"request_id\":\"c7a4c0de-1f2b-4d3c-9a55-3e8f4c1b7e33\"}"
+for _ in 1 2; do test "$(mcp_record_id correct_record "$correction")" = "$expense_id"; done
+test "$(balances)" = 'Backup test=754.50,Savings test=100.00'
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/mcp")" = 401
 docker logs "$container" 2>&1 | grep 'mcp tool call' | grep 'token=smoke' | grep 'result=ok' >/dev/null
 if docker logs "$container" 2>&1 | grep -F "$token" >/dev/null; then
@@ -108,7 +112,7 @@ fi
 docker restart "$container" >/dev/null
 ready
 test "$(mcp_record_id add_expense "$expense")" = "$expense_id"
-test "$(balances)" = 'Backup test=750.00,Savings test=100.00'
+test "$(balances)" = 'Backup test=754.50,Savings test=100.00'
 docker run --rm -v "$source_volume:/data" -v "$backup_dir:/backups" "$image" backup --destination /backups >/dev/null
 backup_file="$(find "$backup_dir" -maxdepth 1 -type f -name 'simply-finance-*.sqlite' -print -quit)"
 test -n "$backup_file"
@@ -122,7 +126,7 @@ if request GET /wallets old-session >/dev/null 2>&1; then
   exit 1
 fi
 request POST /login restored-login '{"email":"test@example.test","password":"test-household-password"}' >/dev/null
-test "$(balances)" = 'Backup test=750.00,Savings test=100.00'
+test "$(balances)" = 'Backup test=754.50,Savings test=100.00'
 test "$(mcp | tail -n 1)" = 404
 limited_status=''
 for attempt in $(seq 1 40); do
@@ -138,4 +142,4 @@ if [ "$other_status" != 200 ]; then
   echo "Another client behind the trusted gateway $gateway got $other_status instead of signing in." >&2
   exit 1
 fi
-echo 'PASS: non-root container, frontend, authenticated writes, MCP token, reads, writes, and a retry that records once, no MCP without tokens, restart persistence, live backup, session scrubbing, fresh-volume restore, and per-client login limits behind the Docker gateway.'
+echo 'PASS: non-root container, frontend, authenticated writes, MCP token, reads, writes, a correction, and retries that apply once, no MCP without tokens, restart persistence, live backup, session scrubbing, fresh-volume restore, and per-client login limits behind the Docker gateway.'
