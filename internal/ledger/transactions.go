@@ -124,7 +124,11 @@ func PrepareRecord(in TransactionInput, f RecordFacts) (Transaction, []Effect, e
 	} else if in.ReceivedAmountFormula != "" {
 		return r, nil, Invalid("received_amount_formula", "Only transfers have a received amount.")
 	}
-	rate, err := recordRate(in, w, to, f.DefaultRate)
+	defaultRate := f.DefaultRate
+	if f.Prior != nil && keepsNoRate(prior, in, w, to) {
+		defaultRate = ""
+	}
+	rate, err := recordRate(in, w, to, defaultRate)
 	if err != nil {
 		return r, nil, err
 	}
@@ -162,6 +166,12 @@ func PrepareRecord(in TransactionInput, f RecordFacts) (Transaction, []Effect, e
 		}
 	}
 	return r, []Effect{{w.LedgerID(), -amount, "wallet_id"}, {to.LedgerID(), received, "to_wallet_id"}}, nil
+}
+
+func keepsNoRate(prior Transaction, in TransactionInput, from, to Wallet) bool {
+	sameWallets := in.WalletID == prior.WalletID && in.ToWalletID == prior.ToWalletID
+	convertsNothing := in.ReceivedAmount != "" || from.Currency == to.Currency
+	return in.Kind == "transfer" && prior.Rate == "" && sameWallets && convertsNothing
 }
 
 // recordRate selects a record's rate. A rate is required only when a value must be converted: a

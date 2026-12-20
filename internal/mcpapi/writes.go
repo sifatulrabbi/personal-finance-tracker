@@ -58,8 +58,8 @@ type correctionInput struct {
 	Date           string  `json:"date,omitempty" jsonschema:"YYYY-MM-DD"`
 	Category       string  `json:"category,omitempty" jsonschema:"income and expenses only: a category of the record's kind: its ID or its exact name, ignoring case"`
 	Note           *string `json:"note,omitempty" jsonschema:"the whole new note; an empty string clears it"`
-	ReceivedAmount string  `json:"received_amount,omitempty" jsonschema:"transfers between BDT and USD only: amount received, in the destination wallet's currency, as a decimal string; send it too when a new amount changes what was received"`
-	Rate           string  `json:"rate,omitempty" jsonschema:"BDT per USD as a decimal string, for a record that involves USD"`
+	ReceivedAmount string  `json:"received_amount,omitempty" jsonschema:"transfers between BDT and USD only: amount received, in the destination wallet's currency, as a decimal string; when omitted, it stays as recorded, so send it too when a new amount or rate changes what was received"`
+	Rate           string  `json:"rate,omitempty" jsonschema:"BDT per USD as a decimal string, for a record that involves USD; a new rate alone does not change what a transfer between BDT and USD received"`
 	Reason         string  `json:"reason,omitempty" jsonschema:"why the record is corrected, kept in its history"`
 }
 

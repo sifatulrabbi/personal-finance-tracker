@@ -76,6 +76,9 @@ func (s *Service) CorrectRecord(ctx context.Context, actor, requestID string, in
 		if e != nil {
 			return old, e
 		}
+		if old.Voided {
+			return old, ledger.ErrVoided
+		}
 		if e = ledger.CheckRevisable(old, in.Version, false, in.Reason); e != nil {
 			return old, e
 		}

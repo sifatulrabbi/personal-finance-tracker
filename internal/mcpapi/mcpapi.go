@@ -161,7 +161,7 @@ func describe(e error, inputs map[string]string) (result string, shown error) {
 	text, field := known.Message, known.Field
 	if known.Code == ledger.CodeIdempotencyKeyReused {
 		field = "request_id"
-		text = "This request_id was already used with different arguments. To retry, repeat the first call's exact arguments. Use a new UUID only for a different record."
+		text = "This request_id was already used with different arguments. To retry, repeat the first call's exact arguments. Use a new UUID only for a different expense, transfer, or correction."
 	}
 	if input := inputs[field]; input != "" {
 		text = input + ": " + text

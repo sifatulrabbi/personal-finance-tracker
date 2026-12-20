@@ -79,6 +79,41 @@ func TestACorrectedTransferKeepsItsAmountsConsistent(t *testing.T) {
 	}
 }
 
+func TestATransferRecordedWithoutARateKeepsNone(t *testing.T) {
+	s := openStore(t)
+	u := user(t, s)
+	createWallet(t, s, u, "Cash", "BDT", "", "20000")
+	createWallet(t, s, u, "Dollars", "USD", "", "1000")
+	createWallet(t, s, u, "Savings", "USD", "", "1000")
+	var sent []ledger.Transaction
+	for i, in := range []app.TransferRequest{
+		{Amount: "100", FromWallet: "Dollars", ToWallet: "Cash", ReceivedAmount: "11000"},
+		{Amount: "100", FromWallet: "Dollars", ToWallet: "Savings"},
+		{Amount: "110", FromWallet: "Cash", ToWallet: "Dollars", ReceivedAmount: "1"},
+	} {
+		r, e := s.RecordTransfer(ctx, u.ID, anotherRequest(i), in)
+		if e != nil {
+			t.Fatal(e)
+		}
+		sent = append(sent, r)
+	}
+	if _, e := s.SetRate(ctx, u.ID, "rate", "130", 1); e != nil {
+		t.Fatal(e)
+	}
+	note := "checked"
+	for i, want := range sent {
+		want.Version, want.Note = 2, note
+		got, e := s.CorrectRecord(ctx, u.ID, anotherRequest(10+i), app.CorrectionRequest{ID: want.ID, Version: 1, Note: &note})
+		if e != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("got %+v %v\nwant %+v", got, e, want)
+		}
+	}
+	moved, e := s.CorrectRecord(ctx, u.ID, anotherRequest(20), app.CorrectionRequest{ID: sent[0].ID, Version: 2, Wallet: "Savings"})
+	if e != nil || moved.Rate != "130.000000" {
+		t.Errorf("a newly named wallet takes the default rate: %+v %v", moved, e)
+	}
+}
+
 func TestRefusedCorrectionsChangeNothing(t *testing.T) {
 	s := openStore(t)
 	u := user(t, s)
@@ -112,6 +147,7 @@ func TestRefusedCorrectionsChangeNothing(t *testing.T) {
 		"stale version":          {app.CorrectionRequest{ID: expense.ID, Version: 2, Wallet: "Dollars"}, "stale_version", "version"},
 		"opening balance":        {app.CorrectionRequest{ID: opening.ID, Version: 1, Amount: "1"}, "not_correctable", ""},
 		"voided record":          {app.CorrectionRequest{ID: voided.ID, Version: 2, Amount: "1"}, "already_settled", ""},
+		"voided since it's read": {app.CorrectionRequest{ID: voided.ID, Version: 1, Amount: "1"}, "already_settled", ""},
 		"unknown wallet":         {app.CorrectionRequest{ID: expense.ID, Version: 1, Wallet: "Nowhere"}, "not_found", "wallet_id"},
 		"archived wallet":        {app.CorrectionRequest{ID: expense.ID, Version: 1, Wallet: "Closed"}, "archived_wallet", "wallet_id"},
 		"currency, no amount":    {app.CorrectionRequest{ID: expense.ID, Version: 1, Wallet: "Dollars", Rate: "125"}, "validation_failed", "amount"},

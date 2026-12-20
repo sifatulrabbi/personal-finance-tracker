@@ -67,6 +67,10 @@ func TestATransferIsCorrectedWithItsOwnInputs(t *testing.T) {
 	session := f.connect(t)
 	sent := fields(t, callTool(t, session, "record_transfer", map[string]any{"amount": "250", "from_wallet": "Cash", "to_wallet": "Dollars", "rate": "125", "request_id": anotherID(1)}))
 	result := callTool(t, session, "correct_record", map[string]any{"id": sent["id"], "version": 1, "request_id": anotherID(2), "to_wallet": "savings", "received_amount": "2.5", "rate": "100"})
+	want := map[string]any{"id": sent["id"], "version": 2.0, "kind": "transfer", "date": sent["date"], "amount": "250.00", "wallet_id": sent["from_wallet_id"], "to_wallet_id": savings.ID, "received_amount": "2.50", "rate": "100.000000", "bdt_amount": "250.00"}
+	if got := f.list(t, session, map[string]any{"kind": "transfer"}).Records; len(got) != 1 || fmt.Sprint(got[0]) != fmt.Sprint(want) {
+		t.Errorf("got %v\nwant %v", got, want)
+	}
 	record, e := f.Transaction(t.Context(), sent["id"])
 	if e != nil || result.IsError || record.ToWalletID != savings.ID || record.ReceivedAmount != "2.50" || record.Rate != "100.000000" || f.balance(t, savings.ID) != "2.50" {
 		t.Errorf("%s %+v %v", text(result), record, e)
